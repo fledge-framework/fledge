@@ -274,7 +274,7 @@ Future<void> browse(NetworkSession session) async {
 - **Trust**: beacons are plaintext and unauthenticated, so anyone on the network can send one. Validate and display the payload, never act on it: joining still goes through the connect handshake and its authentication. Don't put identities, keys or passwords in a payload.
 - **Testing**: pass `transportFactory: () => net.createTransport(host: ...)` and the browser's `clock:` to run both sides on a manual `LoopbackNetwork`, which delivers datagrams sent to `255.255.255.255` to every transport bound on that port.
 
-Several copies on one machine can browse at once: the default transport shares the discovery port (`UdpTransport(reusePort: true)` on macOS and Linux; Windows shares it already). The first time a game listens on the discovery port, the system firewall may ask whether to allow it, and a declined or public network sees no hosts.
+Several copies on one machine can browse at once: the default transport shares the discovery port (`UdpTransport(reusePort: true)`). The first time a game listens on the discovery port, the system firewall may ask whether to allow it, and a declined or public network sees no hosts.
 
 ## Transports
 
@@ -297,7 +297,7 @@ To write your own transport, extend `Transport` and implement `state`, `localAdd
 
 ### UdpTransport
 
-`UdpTransport({bindAddress, maxBufferedPackets = 1024, maxQueuedSends = 1024, broadcast = false, reusePort = false})` binds an IPv4 `RawDatagramSocket` (all interfaces by default; pass `InternetAddress.loopbackIPv4` for local-only). Destination hosts must be numeric IPv4 addresses (`NetworkClient` resolves host names first). `broadcast: true` lets it send to broadcast addresses, and `reusePort: true` lets other sockets on the machine bind the same port (macOS and Linux; ignored on Windows, which shares ports already), as [LAN discovery](#lan-discovery) does.
+`UdpTransport({bindAddress, maxBufferedPackets = 1024, maxQueuedSends = 1024, broadcast = false, reusePort = false})` binds an IPv4 `RawDatagramSocket` (all interfaces by default; pass `InternetAddress.loopbackIPv4` for local-only). Destination hosts must be numeric IPv4 addresses (`NetworkClient` resolves host names first). `broadcast: true` lets it send to broadcast addresses, and `reusePort: true` lets other sockets on the machine bind the same port (`SO_REUSEPORT` on macOS and Linux, `SO_REUSEADDR` on Windows), as [LAN discovery](#lan-discovery) does. Without it the port is the transport's alone: binding one that's already in use (a second host on the same port) throws a `SocketException`, which `NetworkSession.host` rethrows.
 
 - **Send queue**: when the OS send buffer is full (the socket would block, which Windows reports under bursts), datagrams are queued and sent when the socket becomes writable, instead of being silently dropped. The queue holds `maxQueuedSends` datagrams; beyond that the oldest are dropped and counted in `stats.packetsLost`. Only queue overflow is counted there: UDP itself may still drop, duplicate or reorder datagrams anywhere on the way, with no error, which is why the layers above ack and resend.
 - Each read event drains every waiting datagram.

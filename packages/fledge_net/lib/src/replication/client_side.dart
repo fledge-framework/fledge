@@ -399,12 +399,25 @@ class _ClientSide {
           default:
             break;
         }
-      } on RangeError {
-        // Truncated packet: drop.
-      } on FormatException {
-        // Malformed packet: drop.
+      } on Object {
+        // Truncated or malformed packet (or a codec that threw on it):
+        // dropped, like a lost datagram, never thrown into the tick.
+        session.stats.malformedPackets++;
       }
       if (_ended) return;
+    }
+  }
+
+  /// Applies one message drained from a reliable channel. A message that
+  /// can't be applied (truncated, or a codec throwing on it) is dropped and
+  /// counted on its own: the channel has already acknowledged and released
+  /// the whole packet, so letting it throw would lose every message after
+  /// it as well, and throw into the tick.
+  void _applySafely(void Function() apply) {
+    try {
+      apply();
+    } on Object {
+      session.stats.malformedMessages++;
     }
   }
 
@@ -415,21 +428,23 @@ class _ClientSide {
     if (id == ChannelId.bulk) {
       bulk.receivePacket(data);
       for (final message in bulk.drain()) {
-        switch (message.isEmpty ? -1 : message[0]) {
-          case WireKind.resource:
-            _applyResource(world, message);
-          case WireKind.resolved:
-            _applyResolved(world, message);
-          default:
-            break; // Unknown kind from a newer host: ignore.
-        }
+        _applySafely(() {
+          switch (message.isEmpty ? -1 : message[0]) {
+            case WireKind.resource:
+              _applyResource(world, message);
+            case WireKind.resolved:
+              _applyResolved(world, message);
+            default:
+              break; // Unknown kind from a newer host: ignore.
+          }
+        });
       }
       return;
     }
     if (id != ChannelId.control) return;
     channel.onAck(channel.receivePacket(data));
     for (final message in channel.drain()) {
-      _applyMessage(world, message);
+      _applySafely(() => _applyMessage(world, message));
       if (_ended) return;
     }
   }
@@ -553,6 +568,12 @@ class _ClientSide {
     final tick = r.readUint32();
     final state = readEntityState(r);
     final components = _registry.components;
+    // Everything decoded before anything is spawned, so a component that
+    // won't decode leaves no half-made entity behind.
+    final values = <(int, Object?)>[
+      for (final MapEntry(key: index, value: bytes) in state.components.entries)
+        if (index < components.length) (index, components[index].decode(bytes)),
+    ];
 
     if (entities.containsKey(netId)) _despawn(world, netId);
 
@@ -561,10 +582,8 @@ class _ClientSide {
       entity,
       NetworkIdentity(netId: netId, ownerId: owner, localPeerId: peerId ?? -1),
     );
-    for (final MapEntry(key: index, value: bytes) in state.components.entries) {
-      if (index >= components.length) continue;
+    for (final (index, value) in values) {
       final c = components[index];
-      final value = c.decode(bytes);
       c.insert(world, entity, value);
       if (_interpolates(index, owner)) {
         _interp

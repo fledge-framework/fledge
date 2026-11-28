@@ -60,12 +60,29 @@ class PluginGamepadSource implements GamepadSource {
   /// pad's events, so they're disposed when replaced or no longer needed.
   final Map<String, GamepadController> _controllers = {};
 
+  Future<Duration?>? _rumbleWarmUp;
+
+  /// How long the platform took to bring its rumble support up (see
+  /// [list]), once it has: null when no pad has been listed yet or the
+  /// platform call failed. A game can await it on its loading screen and
+  /// log the time. Never completes with an error.
+  Future<Duration?> get rumbleWarmUp => _rumbleWarmUp ?? Future.value();
+
   @override
   Stream<GamepadEvent> get events => Gamepads.events;
 
   @override
   Stream<GamepadConnectionEvent> get connections => Gamepads.connectionEvents;
 
+  /// The pads connected now.
+  ///
+  /// The first time a pad is listed, the platform's rumble support is
+  /// brought up too (a fire-and-forget `hasRumble`). On Windows the
+  /// `gamepads` plugin creates its GameInput rumble object lazily, on the
+  /// platform thread, at the first rumble call, and that blocking device
+  /// enumeration stalls the game's first vibration (a hitch at the first
+  /// tool strike). Doing it here, while the game is still loading, moves
+  /// the cost out of play. A pad plugged in later warms it on connect.
   @override
   Future<List<GamepadInfo>> list() async {
     final controllers = await Gamepads.list();
@@ -75,6 +92,9 @@ class PluginGamepadSource implements GamepadSource {
     _controllers
       ..clear()
       ..addEntries(controllers.map((c) => MapEntry(c.id, c)));
+    if (_rumbleWarmUp == null && controllers.isNotEmpty) {
+      _rumbleWarmUp = _warmUpRumble(controllers.first);
+    }
     return [
       for (final c in controllers)
         GamepadInfo(
@@ -84,6 +104,18 @@ class PluginGamepadSource implements GamepadSource {
           productId: c.productId,
         ),
     ];
+  }
+
+  Future<Duration?> _warmUpRumble(GamepadController pad) async {
+    final clock = Stopwatch()..start();
+    try {
+      await pad.hasRumble();
+      return clock.elapsed;
+    } catch (_) {
+      // Only a warm-up: a platform without rumble answers false or throws,
+      // and the real calls report their own failures.
+      return null;
+    }
   }
 
   @override

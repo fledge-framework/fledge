@@ -98,6 +98,56 @@ void main() {
       },
     );
 
+    test('a lobby carries its build; another build is turned away before '
+        'connecting, and leaves the lobby again', () async {
+      final hostSession = session(hostId);
+      final host = SteamCoop(
+        net.user(hostId),
+        net.user(hostId),
+        version: '1.2.0+4',
+      );
+      final lobby = await host.host(hostSession);
+      expect(net.lobbies[lobby]!.data[SteamCoop.versionKey], '1.2.0+4');
+
+      final older = SteamCoop(
+        net.user(friendId),
+        net.user(friendId),
+        version: '1.1.9+3',
+      );
+      final friendSession = session(friendId);
+      expect(await older.join(friendSession, lobby), isFalse);
+      expect(older.lastError, SteamCoop.versionMismatch);
+      expect(older.lobby, isNull);
+      expect(net.lobbies[lobby]!.members, [hostId]);
+      expect(friendSession.role, NetworkRole.offline);
+      expect(hostSession.peerFor('steam:$friendId'), isNull);
+
+      // The same build gets in.
+      final same = SteamCoop(
+        net.user(friendId),
+        net.user(friendId),
+        version: '1.2.0+4',
+      );
+      expect(
+        await same
+            .join(friendSession, lobby)
+            .timeout(const Duration(seconds: 5)),
+        isTrue,
+      );
+      expect(same.lastError, isNull);
+    });
+
+    test('a lobby that names no build is another build\'s', () async {
+      final lobby = await coop(hostId).host(session(hostId));
+      final versioned = SteamCoop(
+        net.user(friendId),
+        net.user(friendId),
+        version: '1.2.0+4',
+      );
+      expect(await versioned.join(session(friendId), lobby), isFalse);
+      expect(versioned.lastError, SteamCoop.versionMismatch);
+    });
+
     test('without advertised data, the lobby owner is the host', () async {
       final lobby = await coop(hostId).host(session(hostId));
       net.lobbies[lobby]!.data.clear();

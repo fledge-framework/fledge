@@ -7,6 +7,31 @@ import 'package:test/test.dart';
 
 /// Real-socket tests for [UdpTransport], bound to 127.0.0.1 only.
 void main() {
+  test('a port already bound is refused, unless both share it', () async {
+    final first = UdpTransport(bindAddress: InternetAddress.loopbackIPv4);
+    await first.bind(0);
+    final port = first.localAddress!.port;
+    final second = UdpTransport(bindAddress: InternetAddress.loopbackIPv4);
+    await expectLater(second.bind(port), throwsA(isA<SocketException>()));
+    await first.close();
+    await second.close();
+
+    // Listeners that ask to share a port (LAN discovery's) still can.
+    final a = UdpTransport(
+      bindAddress: InternetAddress.loopbackIPv4,
+      reusePort: true,
+    );
+    await a.bind(0);
+    final b = UdpTransport(
+      bindAddress: InternetAddress.loopbackIPv4,
+      reusePort: true,
+    );
+    await b.bind(a.localAddress!.port);
+    expect(b.localAddress!.port, a.localAddress!.port);
+    await a.close();
+    await b.close();
+  });
+
   group('UdpTransport delivery contract', () {
     late UdpTransport sender;
     late UdpTransport receiver;

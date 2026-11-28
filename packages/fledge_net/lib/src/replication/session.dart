@@ -84,6 +84,14 @@ class NetworkStats {
   /// Client: hard tick resets.
   int tickResets = 0;
 
+  /// Client: packets from the host dropped because they couldn't be read
+  /// (truncated, malformed, or a codec threw on them).
+  int malformedPackets = 0;
+
+  /// Client: reliable messages from the host dropped one by one because
+  /// they couldn't be applied; the rest of their packet still was.
+  int malformedMessages = 0;
+
   /// Host: entities skipped because their encoded state exceeded
   /// `NetworkSession.maxEntityStateBytes` (each counted once).
   int oversizedEntities = 0;

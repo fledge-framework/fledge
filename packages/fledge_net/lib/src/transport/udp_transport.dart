@@ -37,10 +37,11 @@ class UdpTransport extends Transport {
   final bool broadcast;
 
   /// Whether other sockets on this machine may bind the same port too
-  /// (`SO_REUSEPORT`, macOS and Linux), so several listeners all receive
-  /// broadcasts. Windows doesn't support it and already shares the port
-  /// through `SO_REUSEADDR` (always on), so it's ignored there, as it is
-  /// wherever the system refuses it.
+  /// (`SO_REUSEPORT` on macOS and Linux, `SO_REUSEADDR` on Windows, which
+  /// lacks the former), so several listeners all receive broadcasts. Off
+  /// (the default), the port is this transport's alone: binding a port
+  /// something else holds fails with a `SocketException` instead of two
+  /// hosts silently sharing it.
   final bool reusePort;
 
   RawDatagramSocket? _socket;
@@ -121,7 +122,9 @@ class UdpTransport extends Transport {
         // Not supported here: bind without it.
       }
     }
-    return RawDatagramSocket.bind(bindAddress, port);
+    // Exclusive unless sharing was asked for (Dart turns SO_REUSEADDR on
+    // by default, which let a second host bind a port already hosting).
+    return RawDatagramSocket.bind(bindAddress, port, reuseAddress: reusePort);
   }
 
   void _handleSocketEvent(RawSocketEvent event) {

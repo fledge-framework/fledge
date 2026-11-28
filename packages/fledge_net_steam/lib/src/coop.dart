@@ -19,11 +19,12 @@ import 'transport.dart';
 /// if (pending != null) await coop.join(session, pending);
 /// ```
 ///
-/// The lobby only carries who the host is ([hostKey]); the game itself runs
+/// The lobby only carries who the host is ([hostKey]) and, given a
+/// [version], which build hosts it ([versionKey]); the game itself runs
 /// over [SteamTransport], and who may join is still the host's handshake's
 /// decision (password, identity verifier).
 class SteamCoop {
-  SteamCoop(this.lobbies, this.networking);
+  SteamCoop(this.lobbies, this.networking, {this.version});
 
   /// Lobbies, invites and rich presence (the [Steam] object).
   final SteamMatchmaking lobbies;
@@ -33,6 +34,28 @@ class SteamCoop {
 
   /// Lobby data key naming the host: `steam:<SteamID64>`.
   static const hostKey = 'fledge_host';
+
+  /// Lobby data key naming the build that hosts the lobby ([version]).
+  static const versionKey = 'fledge_version';
+
+  /// [lastError] when a lobby's [versionKey] isn't this build's [version].
+  static const versionMismatch = 'Version mismatch';
+
+  /// This build, as the game names it (its version string). Set, a hosted
+  /// lobby carries it under [versionKey], and [join] turns away a lobby
+  /// hosted by any other build (one without the key too) before connecting,
+  /// with [lastError] set to [versionMismatch]. Null: no check.
+  final String? version;
+
+  /// Why the last [join] failed before the session was asked (a version
+  /// mismatch), else null; the session's own failures are in
+  /// `session.lastError`.
+  String? get lastError => _lastError;
+  String? _lastError;
+
+  /// The build hosting [lobby], as its [versionKey] says; empty if it
+  /// doesn't say.
+  String versionOf(int lobby) => lobbies.lobbyData(lobby, versionKey);
 
   /// The lobby this player is in, if any.
   int? get lobby => _lobby;
@@ -55,6 +78,9 @@ class SteamCoop {
     final id = await lobbies.createLobby(type, maxPlayers);
     _lobby = id;
     lobbies.setLobbyData(id, hostKey, '$steamScheme:${lobbies.localSteamId}');
+    if (version case final version?) {
+      lobbies.setLobbyData(id, versionKey, version);
+    }
     try {
       await session.host(transport: transport ?? SteamTransport(networking));
     } catch (_) {
@@ -74,14 +100,21 @@ class SteamCoop {
 
   /// Enters [lobby], finds its host and joins their [session] over Steam
   /// (or [transport]). Resolves to whether the session accepted; on failure
-  /// the lobby is left again and `session.lastError` says why.
+  /// the lobby is left again and [lastError] (a lobby hosted by another
+  /// build, given a [version]) or else `session.lastError` says why.
   Future<bool> join(
     NetworkSession session,
     int lobby, {
     Transport? transport,
   }) async {
+    _lastError = null;
     await lobbies.joinLobby(lobby);
     _lobby = lobby;
+    if (version != null && versionOf(lobby) != version) {
+      _lastError = versionMismatch;
+      leave();
+      return false;
+    }
     final host = hostOf(lobby);
     final bool joined;
     try {

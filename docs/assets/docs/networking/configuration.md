@@ -137,6 +137,8 @@ All are registered by `NetworkPlugin`. Like other Fledge events, they're readabl
 
 `session.stats` counts events for debugging and tests. It never contains payload data.
 
+A client never throws what it can't read into the tick. A packet it can't read is dropped like a lost datagram, and a reliable message it can't apply (a codec throwing on it, say) is dropped on its own, so the messages after it in the same packet still apply.
+
 | Field | Side | Counts |
 |---|---|---|
 | `rejectedInputs` | host | Inputs dropped because the sender doesn't own the entity |
@@ -150,5 +152,7 @@ All are registered by `NetworkPlugin`. Like other Fledge events, they're readabl
 | `resourceChunksReceived` | client | Resource chunks applied |
 | `lateInputs` | host | Inputs that arrived after their tick was simulated with a repeated input |
 | `tickResets` | client | Hard tick resets |
+| `malformedPackets` | client | Packets from the host dropped because they couldn't be read (truncated, malformed, or a codec threw on them) |
+| `malformedMessages` | client | Reliable messages from the host dropped one at a time because they couldn't be applied; the rest of their packet still applies |
 | `oversizedEntities` | host | Entities skipped because their state exceeded `maxEntityStateBytes` (each counted once) |
 | `reliableEntityUpdates` | host | Entity deltas sent on the reliable control channel instead of in a snapshot (larger than `maxSnapshotEntityBytes`, or following one not yet acknowledged) |

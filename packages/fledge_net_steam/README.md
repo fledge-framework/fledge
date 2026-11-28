@@ -56,7 +56,7 @@ final pending = Steam.lobbyFromArgs(args); // main(List<String> args)
 if (pending != null) await coop.join(session, pending);
 ```
 
-- The lobby only names the host (`SteamCoop.hostKey`, falling back to the lobby owner); the game runs over `SteamTransport`, and the host's handshake still decides who gets in.
+- The lobby only names the host (`SteamCoop.hostKey`, falling back to the lobby owner) and, given `SteamCoop(..., version: '1.2.0')`, the build hosting it (`SteamCoop.versionKey`): `join` turns away a lobby from any other build before connecting, with `coop.lastError == SteamCoop.versionMismatch`. The game runs over `SteamTransport`, and the host's handshake still decides who gets in.
 - Hosting sets the rich presence `connect` string, which puts "Join Game" on the player in friends' lists; leaving clears it.
 - `Steam` runs Steam's callbacks itself (every `pumpInterval`), so invites arrive in menus, before any session exists.
 - The lower-level calls (`createLobby`, `joinLobby`, `setLobbyData`, `lobbyMembers`, `openInviteDialog`, `setRichPresence`) are on `Steam` through the `SteamMatchmaking` interface.
