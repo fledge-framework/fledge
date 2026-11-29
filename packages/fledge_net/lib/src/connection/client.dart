@@ -188,6 +188,31 @@ class NetworkClient {
   /// Host address (numeric, after hostname resolution).
   NetAddress? get hostAddress => _hostAddress;
 
+  /// Bytes this client has sent to the host (connect attempts included):
+  /// whole packets as fledge_net builds them, before any transport
+  /// encryption or framing.
+  int get bytesSent => _bytesSent;
+  int _bytesSent = 0;
+
+  /// Bytes received from the host, measured like [bytesSent].
+  int get bytesReceived => _bytesReceived;
+  int _bytesReceived = 0;
+
+  /// Packets this client has sent to the host.
+  int get packetsSent => _packetsSent;
+  int _packetsSent = 0;
+
+  /// Packets received from the host.
+  int get packetsReceived => _packetsReceived;
+  int _packetsReceived = 0;
+
+  /// Sends [data] to [address], counting it.
+  Future<void> _send(NetAddress address, Uint8List data) {
+    _bytesSent += data.length;
+    _packetsSent++;
+    return transport.send(address, data);
+  }
+
   /// Credentials to send during connection handshake.
   Uint8List? _credentials;
 
@@ -290,14 +315,14 @@ class NetworkClient {
         builder.build(),
         _nextSequence,
       );
-      await transport.send(host, data);
+      await _send(host, data);
       // Further copies are best effort.
       for (var copy = 1; copy < disconnectRedundancy; copy++) {
         if (disconnectRedundancyInterval > Duration.zero) {
           await Future<void>.delayed(disconnectRedundancyInterval);
         }
         try {
-          await transport.send(host, data);
+          await _send(host, data);
         } catch (_) {
           break; // Transport closed or failing.
         }
@@ -409,6 +434,8 @@ class NetworkClient {
     if (_hostAddress != null && received.source != _hostAddress) {
       return;
     }
+    _bytesReceived += received.data.length;
+    _packetsReceived++;
 
     try {
       _handleHostPacket(received);
@@ -549,7 +576,7 @@ class NetworkClient {
     if (host == null) return;
 
     final data = _buildPacket(type, payload, _nextSequence);
-    await transport.send(host, data);
+    await _send(host, data);
   }
 
   /// Fire-and-forget send that swallows transport errors (e.g. the
@@ -578,7 +605,7 @@ class NetworkClient {
       return;
     }
     try {
-      await transport.send(host, packet);
+      await _send(host, packet);
     } catch (_) {
       // Transport closed while connecting (e.g. disconnect()) or a socket
       // error: the next retry (or the timeout) takes over. Retries run

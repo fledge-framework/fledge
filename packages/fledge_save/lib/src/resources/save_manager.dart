@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:fledge_ecs/fledge_ecs.dart';
 import 'package:path/path.dart' as p;
@@ -27,8 +30,12 @@ const _tempSuffix = '.tmp';
 ///
 /// 1. ECS system sets [saveRequested] when trigger occurs (e.g., sleep, checkpoint)
 /// 2. Flutter widget layer checks [saveRequested] in game loop
-/// 3. Widget calls [save] with current World
-/// 4. [saveRequested] is reset after save completes
+/// 3. Widget clears the request and calls [save] with current World
+///
+/// [save] reads the world synchronously, when it's called; encoding and
+/// writing happen beside the frames. The frame driver doesn't need to await
+/// it: later frames can't change what's written, and every later [save],
+/// [load] or [deleteSave] of the slot waits for it ([idle] waits for all).
 ///
 /// ## Usage
 ///
@@ -41,7 +48,8 @@ const _tempSuffix = '.tmp';
 /// if (saveManager.saveRequested) {
 ///   final metadata = saveManager.pendingMetadata;
 ///   saveManager.clearSaveRequest();
-///   await saveManager.save(world, slotName: 'slot1', metadata: metadata);
+///   // Not awaited: the frames carry on while it's written.
+///   unawaited(saveManager.save(world, slotName: 'slot1', metadata: metadata));
 /// }
 /// ```
 class SaveManager {
@@ -131,7 +139,9 @@ class SaveManager {
   ///
   /// Returns cached information if available, otherwise reads from disk.
   /// Backup (`.backup.json`) and temporary (`.tmp`) files are not slots.
+  /// Saves still being written finish first, so they're listed.
   Future<List<SaveSlotInfo>> listSaveSlots() async {
+    await idle;
     if (_cachedSlots == null) {
       await _refreshSlotCache();
     }
@@ -143,12 +153,21 @@ class SaveManager {
   /// Collects data from all [Saveable] resources and writes to disk.
   /// Returns true if save was successful.
   ///
+  /// The world is read synchronously, before this returns, and the data is
+  /// copied at once into a background isolate that encodes it. So the file
+  /// holds the state at the moment of the call, whatever later frames
+  /// change while it's encoded and written, and the frame that asked for
+  /// the save pays only for the reading and that copy (about as long as the
+  /// reading), not the encoding or the file I/O: a frame driver can leave
+  /// the returned future unawaited.
+  ///
   /// The write is crash-safe: data goes to `<slot>.json.tmp` first (flushed),
   /// and is then renamed over `<slot>.json`, so an interrupted save never
   /// leaves a truncated current file. When [SaveConfig.keepBackup] is true
   /// the previous `<slot>.json` is copied to `<slot>.backup.json` first
   /// (copied, not moved, so there's always a whole `<slot>.json` on disk).
-  /// Saves to the same slot run one after another, never interleaved.
+  /// Saves, loads and deletes of one slot run in the order they were called,
+  /// never interleaved; [idle] completes once every one has finished.
   ///
   /// [world] - The ECS world containing saveable resources
   /// [slotName] - Save slot identifier (uses default if not specified)
@@ -159,48 +178,72 @@ class SaveManager {
     Map<String, dynamic>? metadata,
   }) async {
     final slot = slotName ?? config.defaultSlot;
-    // The world is read now, synchronously, so a save captures the state at
-    // the moment it was asked for even if it waits behind another.
-    final Map<String, dynamic> saveData;
-    final String json;
+    // Everything up to the first await runs synchronously: the world is read
+    // and its data handed to the encoder (which copies it) right now.
+    final SaveSlotInfo info;
+    final Future<Uint8List?> encoded;
     try {
-      saveData = _collectSaveData(world, metadata);
-      json = const JsonEncoder.withIndent('  ').convert(saveData);
-    } catch (e, st) {
-      developer.log(
-        'Failed to save slot "$slot"',
-        name: _logName,
-        error: e,
-        stackTrace: st,
+      final saveData = _collectSaveData(world, metadata);
+      // The slot list's copy of the metadata, detached from the caller's.
+      info = _slotInfo(slot, {
+        ...saveData,
+        'metadata': _copyJson(saveData['metadata']),
+      });
+      encoded = _encodeInBackground(saveData).then<Uint8List?>(
+        (bytes) => bytes,
+        onError: (Object e, StackTrace st) {
+          _logSaveFailure(slot, e, st);
+          return null;
+        },
       );
+    } catch (e, st) {
+      _logSaveFailure(slot, e, st);
       return false;
     }
-    final previous = _writing[slot];
-    final done = _write(slot, saveData, json, previous);
-    _writing[slot] = done;
-    try {
-      return await done;
-    } finally {
-      if (identical(_writing[slot], done)) _writing.remove(slot);
+    return _inOrder(slot, () => _write(slot, info, encoded));
+  }
+
+  /// Completes once every save, load and delete called so far has finished
+  /// (at once if none is in flight). Await it before the process exits, or
+  /// before reading save files some other way.
+  Future<void> get idle async {
+    while (_queue.isNotEmpty) {
+      await Future.wait(_queue.values.toList());
     }
   }
 
-  /// The write in flight for each slot, so saves to one slot queue up.
-  final Map<String, Future<bool>> _writing = {};
+  /// The last operation queued on each slot ([_inOrder]); it never fails.
+  final Map<String, Future<void>> _queue = {};
+
+  /// Runs [operation] once every save, load and delete of [slot] called
+  /// before it has finished. The queueing happens synchronously, at the call.
+  Future<T> _inOrder<T>(String slot, Future<T> Function() operation) async {
+    final previous = _queue[slot];
+    final finished = Completer<void>();
+    final tail = finished.future;
+    _queue[slot] = tail;
+    try {
+      if (previous != null) await previous;
+      return await operation();
+    } finally {
+      finished.complete();
+      if (identical(_queue[slot], tail)) _queue.remove(slot);
+    }
+  }
 
   Future<bool> _write(
     String slot,
-    Map<String, dynamic> saveData,
-    String json,
-    Future<bool>? previous,
+    SaveSlotInfo info,
+    Future<Uint8List?> encoded,
   ) async {
-    if (previous != null) await previous;
+    final bytes = await encoded;
+    if (bytes == null) return false;
     try {
       await _ensureSaveDirectory();
       final file = await _getSaveFile(slot);
       final tmp = await _getTempFile(slot);
 
-      await tmp.writeAsString(json, flush: true);
+      await tmp.writeAsBytes(bytes, flush: true);
 
       if (config.keepBackup && await file.exists()) {
         final backup = await _getBackupFile(slot);
@@ -210,18 +253,22 @@ class SaveManager {
       // Atomic replace: a crash leaves either the old file or the new one.
       await tmp.rename(file.path);
 
-      _updateSlotCache(slot, saveData);
+      _updateSlotCache(info);
 
       return true;
     } catch (e, st) {
-      developer.log(
-        'Failed to save slot "$slot"',
-        name: _logName,
-        error: e,
-        stackTrace: st,
-      );
+      _logSaveFailure(slot, e, st);
       return false;
     }
+  }
+
+  void _logSaveFailure(String slot, Object error, StackTrace stackTrace) {
+    developer.log(
+      'Failed to save slot "$slot"',
+      name: _logName,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 
   /// Load game state from a save file.
@@ -233,6 +280,8 @@ class SaveManager {
   /// format version, or a migration step is missing — or if the save was
   /// written without metadata. On failure no resource is touched.
   ///
+  /// A save of the slot still being written finishes first.
+  ///
   /// [world] - The ECS world containing saveable resources
   /// [slotName] - Save slot to load (uses default if not specified)
   /// [fromBackup] - Load `<slot>.backup.json` instead of `<slot>.json`
@@ -240,8 +289,16 @@ class SaveManager {
     World world, {
     String? slotName,
     bool fromBackup = false,
-  }) async {
+  }) {
     final slot = slotName ?? config.defaultSlot;
+    return _inOrder(slot, () => _load(world, slot, fromBackup));
+  }
+
+  Future<Map<String, dynamic>?> _load(
+    World world,
+    String slot,
+    bool fromBackup,
+  ) async {
     try {
       var file = fromBackup
           ? await _getBackupFile(slot)
@@ -339,9 +396,14 @@ class SaveManager {
 
   /// Delete a save file, along with its backup and any leftover temp file.
   ///
-  /// Returns true if deletion was successful or file didn't exist.
-  Future<bool> deleteSave([String? slotName]) async {
+  /// Returns true if deletion was successful or file didn't exist. A save
+  /// of the slot still being written finishes first.
+  Future<bool> deleteSave([String? slotName]) {
     final slot = slotName ?? config.defaultSlot;
+    return _inOrder(slot, () => _delete(slot));
+  }
+
+  Future<bool> _delete(String slot) async {
     try {
       for (final file in [
         await _getSaveFile(slot),
@@ -426,16 +488,7 @@ class SaveManager {
 
         final slotName = name.substring(0, name.length - _saveSuffix.length);
 
-        slots.add(
-          SaveSlotInfo(
-            slotName: slotName,
-            timestamp:
-                DateTime.tryParse(data['timestamp'] as String? ?? '') ??
-                DateTime.now(),
-            formatVersion: data['version'] as int? ?? 0,
-            metadata: data['metadata'] as Map<String, dynamic>? ?? {},
-          ),
-        );
+        slots.add(_slotInfo(slotName, data));
       } catch (e, st) {
         // Skip corrupted save files
         developer.log(
@@ -452,21 +505,24 @@ class SaveManager {
     _cachedSlots = slots;
   }
 
-  /// Put [slot]'s fresh info in the cache without re-reading every file.
-  void _updateSlotCache(String slot, Map<String, dynamic> data) {
+  /// What the slot list says of a save file's [data].
+  SaveSlotInfo _slotInfo(String slot, Map<String, dynamic> data) =>
+      SaveSlotInfo(
+        slotName: slot,
+        timestamp:
+            DateTime.tryParse(data['timestamp'] as String? ?? '') ??
+            DateTime.now(),
+        formatVersion: data['version'] as int? ?? 0,
+        metadata: data['metadata'] as Map<String, dynamic>? ?? {},
+      );
+
+  /// Put a slot's fresh [info] in the cache without re-reading every file.
+  void _updateSlotCache(SaveSlotInfo info) {
     final slots = _cachedSlots;
     if (slots == null) return; // read in full on the next listing
-    final info = SaveSlotInfo(
-      slotName: slot,
-      timestamp:
-          DateTime.tryParse(data['timestamp'] as String? ?? '') ??
-          DateTime.now(),
-      formatVersion: data['version'] as int? ?? 0,
-      metadata: data['metadata'] as Map<String, dynamic>? ?? {},
-    );
     _cachedSlots = [
       for (final s in slots)
-        if (s.slotName != slot) s,
+        if (s.slotName != info.slotName) s,
       info,
     ]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
   }
@@ -530,3 +586,26 @@ class SaveManager {
     return world.resourcesOfType<Saveable>();
   }
 }
+
+/// Encodes a save in a background isolate. The data is copied into the
+/// isolate as it's spawned, synchronously, before this returns, so later
+/// changes to the world can't reach the file; the bytes come back without a
+/// copy (`Isolate.exit`). A top-level function, so the closure captures only
+/// [data].
+Future<Uint8List> _encodeInBackground(Map<String, dynamic> data) =>
+    Isolate.run(() => _encode(data), debugName: 'fledge_save encode');
+
+Uint8List _encode(Map<String, dynamic> data) {
+  final bytes = JsonUtf8Encoder('  ').convert(data);
+  return bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+}
+
+/// A copy of JSON-like [value] sharing no maps or lists with it.
+Object? _copyJson(Object? value) => switch (value) {
+  Map() => <String, dynamic>{
+    for (final MapEntry(:key, :value) in value.entries)
+      key as String: _copyJson(value),
+  },
+  List() => [for (final item in value) _copyJson(item)],
+  _ => value,
+};

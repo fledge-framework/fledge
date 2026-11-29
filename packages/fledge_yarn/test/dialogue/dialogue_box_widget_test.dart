@@ -26,6 +26,7 @@ void main() {
     String? Function(String)? speakerLabel,
     Widget? headerTrailing,
     DialoguePortraitBuilder? portraitBuilder,
+    Widget? footer,
     DialogueBoxTheme theme = const DialogueBoxTheme(),
   }) => tester.pumpWidget(
     MaterialApp(
@@ -39,6 +40,7 @@ void main() {
               speakerLabel: speakerLabel,
               headerTrailing: headerTrailing,
               portraitBuilder: portraitBuilder,
+              footer: footer,
               onAdvance: () => advances++,
               onChoiceSelected: selected.add,
               onChoiceHovered: hovered.add,
@@ -111,6 +113,92 @@ Guide: After the beat.
     expect(find.byKey(const ValueKey('custom-hint')), findsOneWidget);
     expect(find.text('[A: continue]'), findsOneWidget);
     expect(find.text('A: continue'), findsNothing);
+  });
+
+  testWidgets('no footer slot by default', (tester) async {
+    await h.start('intro');
+    await h.tick(1);
+    await pumpBox(tester);
+    expect(find.byKey(DialogueBoxWidget.footerKey), findsNothing);
+  });
+
+  testWidgets('the footer shows while the line types, once it is typed and '
+      'while a choice is pending, under the continue hint', (tester) async {
+    const footer = Text('ready (0 of 2)');
+    await h.start('intro');
+    await h.tick(0.1);
+    await pumpBox(tester, footer: footer);
+    expect(find.text('Hell'), findsOneWidget);
+    expect(find.text('Continue'), findsNothing, reason: 'still typing');
+    expect(find.text('ready (0 of 2)'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(DialogueBoxWidget.footerKey),
+        matching: find.text('ready (0 of 2)'),
+      ),
+      findsOneWidget,
+    );
+
+    await h.tick(1);
+    await pumpBox(tester, footer: footer);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(find.text('ready (0 of 2)'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('ready (0 of 2)')).dy,
+      greaterThan(tester.getBottomLeft(find.text('Continue')).dy - 0.01),
+      reason: 'the footer sits under the continue hint',
+    );
+
+    await h.advanceLine();
+    await h.advanceLine();
+    expect(h.state.isWaitingForChoice, isTrue);
+    await pumpBox(tester, footer: footer);
+    expect(find.byKey(DialogueChoiceList.optionKey(0)), findsOneWidget);
+    expect(find.text('ready (0 of 2)'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('ready (0 of 2)')).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(DialogueChoiceList.optionKey(2))).dy -
+            0.01,
+      ),
+      reason: 'the footer sits under the choices',
+    );
+  });
+
+  testWidgets('the footer takes the theme’s footer style, else the continue '
+      'hint’s, unless it sets its own', (tester) async {
+    await h.start('intro');
+    TextStyle styleOf(String text) => tester
+        .widget<RichText>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        )
+        .text
+        .style!;
+
+    await pumpBox(tester, footer: const Text('status'));
+    expect(
+      styleOf('status').color,
+      const DialogueBoxTheme().continueHintStyle.color,
+    );
+
+    await pumpBox(
+      tester,
+      footer: const Text('status'),
+      theme: const DialogueBoxTheme(
+        footerStyle: TextStyle(fontSize: 11, color: Color(0xFF00FF00)),
+      ),
+    );
+    expect(styleOf('status').color, const Color(0xFF00FF00));
+    expect(styleOf('status').fontSize, 11);
+
+    await pumpBox(
+      tester,
+      footer: const Text('status', style: TextStyle(color: Color(0xFFFF0000))),
+      theme: const DialogueBoxTheme(
+        footerStyle: TextStyle(color: Color(0xFF00FF00)),
+      ),
+    );
+    expect(styleOf('status').color, const Color(0xFFFF0000));
   });
 
   testWidgets('speakerLabel resolves the display name; narration has no '

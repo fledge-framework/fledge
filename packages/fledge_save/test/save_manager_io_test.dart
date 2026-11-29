@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -22,6 +23,89 @@ class _Player with Saveable {
     name = json['name'] as String;
     gold = json['gold'] as int;
   }
+}
+
+/// Hands out its live list, as the README's `Inventory` does.
+class _Bag with Saveable {
+  final List<String> items = [];
+
+  @override
+  String get saveKey => 'bag';
+
+  @override
+  Map<String, dynamic> toSaveJson() => {'items': items};
+
+  @override
+  void loadFromSaveJson(Map<String, dynamic> json) => items
+    ..clear()
+    ..addAll((json['items'] as List).cast<String>());
+}
+
+/// A long-played colony's worth of state (about 1.5 MB of indented JSON),
+/// built fresh by every [toSaveJson] the way a game's resources build it.
+class _Colony with Saveable {
+  int sol = 1;
+
+  @override
+  String get saveKey => 'colony';
+
+  @override
+  Map<String, dynamic> toSaveJson() => {
+    'sol': sol,
+    for (var s = 0; s < 40; s++)
+      'section_$s': {
+        'tiles': [
+          for (var i = 0; i < 300; i++)
+            {
+              'x': i % 97,
+              'y': i ~/ 97 + s,
+              'kind': 'rock_${(i * 7 + s) % 13}',
+              'hp': (i % 5) * 1.5,
+              'tags': ['a${i % 3}', 'b'],
+            },
+        ],
+        'notes': [for (var i = 0; i < 30; i++) 'A note about thing $i, $s'],
+        'counts': {for (var i = 0; i < 75; i++) 'item_$i': i * s},
+      },
+  };
+
+  @override
+  void loadFromSaveJson(Map<String, dynamic> json) => sol = json['sol'] as int;
+}
+
+/// The longest the event loop goes without a turn until [until] completes,
+/// in microseconds: the longest synchronous stretch on this isolate. A
+/// zero-duration timer goes through the event queue; a periodic 1 ms timer
+/// can't measure this, as it fires only every 15.6 ms on Windows.
+Future<int> longestStall(Future<void> until) async {
+  final since = Stopwatch()..start();
+  var worst = 0;
+  var done = false;
+  void turn() {
+    final gap = since.elapsedMicroseconds;
+    if (gap > worst) worst = gap;
+    since.reset();
+    if (!done) Timer.run(turn);
+  }
+
+  Timer.run(turn);
+  await until;
+  done = true;
+  return worst > since.elapsedMicroseconds ? worst : since.elapsedMicroseconds;
+}
+
+/// Something JSON can't encode.
+class _Broken with Saveable {
+  bool broken = true;
+
+  @override
+  String get saveKey => 'broken';
+
+  @override
+  Map<String, dynamic> toSaveJson() => {'value': broken ? Object() : 1};
+
+  @override
+  void loadFromSaveJson(Map<String, dynamic> json) {}
 }
 
 void main() {
@@ -355,5 +439,174 @@ void main() {
         expect(names.toSet(), {'a', 'b'});
       },
     );
+  });
+
+  group('Saving beside the frames', () {
+    File saveFile([String slot = 'save']) =>
+        File(p.join(saveDirPath(), '$slot.json'));
+
+    test('save returns before anything is written', () async {
+      final manager = SaveManager(config: config());
+      var finished = false;
+      final saving = manager
+          .save(worldWith(_Player(name: 'Ada')))
+          .whenComplete(() => finished = true);
+      expect(finished, isFalse);
+      expect(saveFile().existsSync(), isFalse);
+      expect(await saving, isTrue);
+      expect(saveFile().existsSync(), isTrue);
+    });
+
+    test('the file holds the world as it was when save was called', () async {
+      final player = _Player(name: 'Ada', gold: 1);
+      final bag = _Bag()..items.add('seed');
+      final world = World()
+        ..insertResource(player)
+        ..insertResource(bag);
+      final manager = SaveManager(config: config());
+      final saving = manager.save(world, metadata: {'sol': 1});
+      // What later frames do while it's encoded and written, the list
+      // toSaveJson handed out included.
+      player.gold = 99;
+      bag.items
+        ..clear()
+        ..add('changed');
+      expect(await saving, isTrue);
+      final saved = readRaw('save.json');
+      expect((saved['resources'] as Map)['player'], {'name': 'Ada', 'gold': 1});
+      expect((saved['resources'] as Map)['bag'], {
+        'items': ['seed'],
+      });
+      expect(saved['metadata'], {'sol': 1});
+    });
+
+    test('the file is indented JSON, as before', () async {
+      final manager = SaveManager(config: config());
+      await manager.save(worldWith(_Player(name: 'Ada', gold: 3)));
+      final text = saveFile().readAsStringSync();
+      expect(
+        text,
+        const JsonEncoder.withIndent('  ').convert(jsonDecode(text)),
+      );
+    });
+
+    test('a load of the slot waits for its save to be written', () async {
+      final manager = SaveManager(config: config());
+      unawaited(manager.save(worldWith(_Player(name: 'Ada', gold: 5))));
+      final loaded = _Player();
+      await manager.load(worldWith(loaded));
+      expect(loaded.gold, 5);
+    });
+
+    test('a delete of the slot waits for its save, which stays gone', () async {
+      final manager = SaveManager(config: config(keepBackup: true));
+      await manager.save(worldWith(_Player(name: 'Ada')));
+      unawaited(manager.save(worldWith(_Player(name: 'Ada', gold: 2))));
+      expect(await manager.deleteSave(), isTrue);
+      await manager.idle;
+      expect(saveFile().existsSync(), isFalse);
+      expect(await manager.hasBackup(), isFalse);
+      expect(await manager.listSaveSlots(), isEmpty);
+    });
+
+    test('idle waits for every save in flight', () async {
+      final manager = SaveManager(config: config());
+      final world = worldWith(_Player(name: 'Ada'));
+      unawaited(manager.save(world, slotName: 'a'));
+      unawaited(manager.save(world, slotName: 'b'));
+      unawaited(manager.save(world, slotName: 'a'));
+      await manager.idle;
+      expect(saveFile('a').existsSync(), isTrue);
+      expect(saveFile('b').existsSync(), isTrue);
+      expect(File('${saveFile('a').path}.tmp').existsSync(), isFalse);
+      await manager.idle; // nothing in flight: completes at once
+    });
+
+    test('the slot list includes a save still being written', () async {
+      final manager = SaveManager(config: config());
+      expect(await manager.listSaveSlots(), isEmpty);
+      unawaited(
+        manager.save(worldWith(_Player()), slotName: 'a', metadata: {'n': 1}),
+      );
+      final slots = await manager.listSaveSlots();
+      expect(slots.single.slotName, 'a');
+      expect(slots.single.metadata, {'n': 1});
+    });
+
+    test('the slot list keeps the metadata as it was saved', () async {
+      final manager = SaveManager(config: config());
+      expect(await manager.listSaveSlots(), isEmpty);
+      final metadata = <String, dynamic>{
+        'n': 1,
+        'look': {'hair': 'short'},
+      };
+      final saving = manager.save(worldWith(_Player()), metadata: metadata);
+      metadata['n'] = 2;
+      (metadata['look'] as Map)['hair'] = 'long';
+      await saving;
+      expect((await manager.listSaveSlots()).single.metadata, {
+        'n': 1,
+        'look': {'hair': 'short'},
+      });
+    });
+
+    test('a save that cannot be encoded fails and leaves the file', () async {
+      final broken = _Broken()..broken = false;
+      final world = World()..insertResource(broken);
+      final manager = SaveManager(config: config(keepBackup: true));
+      expect(await manager.save(world, metadata: {'n': 1}), isTrue);
+      broken.broken = true;
+      expect(await manager.save(world, metadata: {'n': 2}), isFalse);
+      expect(readRaw('save.json')['metadata'], {'n': 1});
+      expect(File('${saveFile().path}.tmp').existsSync(), isFalse);
+      // The slot isn't stuck: the next save goes through.
+      broken.broken = false;
+      expect(await manager.save(world, metadata: {'n': 3}), isTrue);
+      expect(readRaw('save.json')['metadata'], {'n': 3});
+    });
+
+    test('a large save is encoded and written off the main isolate', () async {
+      final colony = _Colony();
+      final world = World()..insertResource(colony);
+      final manager = SaveManager(config: config(keepBackup: true));
+      // Twice first, so the measured save copies a backup too and no code
+      // runs for the first time in it.
+      expect(await manager.save(world), isTrue);
+      expect(await manager.save(world), isTrue);
+
+      // What encoding it on this isolate costs (what save used to do).
+      final snapshot = {
+        'resources': {'colony': colony.toSaveJson()},
+      };
+      int timeEncoding() {
+        final sw = Stopwatch()..start();
+        JsonUtf8Encoder('  ').convert(snapshot);
+        return sw.elapsedMicroseconds;
+      }
+
+      final encodeTimes = [for (var i = 0; i < 3; i++) timeEncoding()]..sort();
+      final encodeOnMain = encodeTimes[1];
+
+      colony.sol = 2;
+      final saving = manager.save(world);
+      // From here on: the encoding, the temp file, the backup, the rename.
+      final worst = await longestStall(saving);
+      expect(await saving, isTrue);
+      expect(
+        worst,
+        lessThan(encodeOnMain ~/ 4),
+        reason:
+            'longest stall $worst us beside the save; encoding on this '
+            'isolate takes $encodeOnMain us',
+      );
+
+      // Byte for byte what the indented encoder writes, and the colony.
+      final bytes = saveFile().readAsBytesSync();
+      final saved = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      expect(bytes, JsonUtf8Encoder('  ').convert(saved));
+      expect(bytes.length, greaterThan(1000000));
+      expect((saved['resources'] as Map)['colony'], colony.toSaveJson());
+      expect(readRaw('save.backup.json')['resources']['colony']['sol'], 1);
+    });
   });
 }

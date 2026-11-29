@@ -19,7 +19,7 @@ Yarn Spinner dialogue system: parser, runner, variable storage, custom commands,
 - Expression evaluator with full arithmetic, comparison, and boolean support
   at standard precedence (`src/expression.dart`)
 - ECS dialogue layer: typewriter `DialogueState`, request/notification events, holding commands, built-in `<<declare>>`
-- `DialogueBoxWidget` / `DialogueChoiceList` with `DialogueBoxTheme`
+- `DialogueBoxWidget` / `DialogueChoiceList` with `DialogueBoxTheme`; an optional `footer` widget at the bottom of the box, shown while typing and during choices
 
 ## Gaps
 - **[P1]** Parser still lacks direct unit tests (covered indirectly via runner/dialogue tests)

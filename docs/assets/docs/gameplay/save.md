@@ -199,16 +199,28 @@ Future<void> frame() async {
   if (saves.saveRequested) {
     final metadata = saves.pendingMetadata;
     saves.clearSaveRequest();
-    await saves.save(app.world, slotName: 'autosave', metadata: metadata);
+    // Not awaited: the next frames run while it's encoded and written.
+    unawaited(saves.save(app.world, slotName: 'autosave', metadata: metadata));
   }
 }
 ```
 
-`save` reads every saveable synchronously before its first `await`, so the
-file is a consistent snapshot of that moment even if more frames run while
-it's being written. `load` writes into resources and entities when the file
-has been read, so call it while the game isn't mid-tick, for example from a
-title screen or between frames.
+`save` reads every saveable synchronously, before it returns, and hands the
+data to a background isolate that encodes it (the data is copied as it's
+handed over). So the file is a consistent snapshot of that moment however
+many frames run while it's written, and the frame that asked pays only for
+reading the saveables, not for the JSON encoding or the file I/O. That's why
+the frame driver above doesn't await it.
+
+Saves, loads and deletes of one slot run in the order they were called: a
+`load` or `deleteSave` called while that slot's save is still being written
+waits for it, and `listSaveSlots` lists saves still in flight. Before the
+process exits, await the last save (or `saves.idle`, which completes once
+everything in flight has finished).
+
+`load` writes into resources and entities when the file has been read, so
+call it while the game isn't mid-tick, for example from a title screen or
+between frames.
 
 ## Slots, metadata and the file
 
@@ -304,7 +316,7 @@ metadata, so check `hasSaveFile` first if you need to tell the cases apart.
 
 | Member | Meaning |
 |---|---|
-| `save(world, {slotName, metadata})` | Writes a slot; `true` on success. Failures are logged, not thrown |
+| `save(world, {slotName, metadata})` | Reads the world at once, then encodes and writes the slot in the background; `true` on success. Failures are logged, not thrown |
 | `load(world, {slotName, fromBackup})` | Restores a slot; returns its metadata or `null` |
 | `requestSave({metadata})` | Sets `saveRequested` and `pendingMetadata`, for systems |
 | `saveRequested` / `pendingMetadata` | The pending request |
@@ -312,6 +324,7 @@ metadata, so check `hasSaveFile` first if you need to tell the cases apart.
 | `hasSaveFile([slot])` / `hasBackup([slot])` | Whether the file exists |
 | `listSaveSlots()` | `SaveSlotInfo` for each slot, newest first (cached; refreshed by save and delete) |
 | `deleteSave([slot])` | Removes the slot, backup and temp file |
+| `idle` | Completes once every save, load and delete in flight has finished |
 | `initialize()` / `isInitialized` | Optional: creates the directory and caches the slot list up front. Everything works without it |
 | `components` | The `SavedComponents` registry for entity saving |
 | `lastSpawned` / `lastLoadedIds` | Entities spawned and ids restored by the last successful load |

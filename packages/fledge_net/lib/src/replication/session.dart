@@ -255,6 +255,79 @@ class NetworkSession {
     return _client?.client.rtt ?? 0;
   }
 
+  /// Bytes sent this session: to [peerId] on the host (to every address,
+  /// handshakes included, when null), to the host on a client; `0`
+  /// offline. Counts whole packets as fledge_net builds them (header
+  /// included), before any transport encryption or framing. Each session
+  /// counts from `0`, and a peer's count goes when it leaves; sample it
+  /// over time for a rate.
+  int bytesSent([int? peerId]) {
+    final h = _host;
+    if (h != null) {
+      if (peerId == null) return h.host.bytesSent;
+      return h.host.getPeer(peerId)?.bytesSent ?? 0;
+    }
+    return _client?.client.bytesSent ?? 0;
+  }
+
+  /// Bytes received this session, measured like [bytesSent]: from
+  /// [peerId] on the host (every datagram, from any address, when null),
+  /// from the host on a client; `0` offline.
+  int bytesReceived([int? peerId]) {
+    final h = _host;
+    if (h != null) {
+      if (peerId == null) return h.host.bytesReceived;
+      return h.host.getPeer(peerId)?.bytesReceived ?? 0;
+    }
+    return _client?.client.bytesReceived ?? 0;
+  }
+
+  /// Reliable messages (fragments) queued or sent and not yet
+  /// acknowledged, on the control and bulk channels together: to [peerId]
+  /// on the host (summed
+  /// over every peer when null), to the host on a client; `0` offline. A
+  /// backlog that keeps growing means the link can't keep up with what is
+  /// sent reliably.
+  int reliableBacklog([int? peerId]) {
+    final h = _host;
+    if (h != null) {
+      if (peerId != null) {
+        final peer = h._peers[peerId];
+        return peer == null
+            ? 0
+            : peer.channel.unackedCount + peer.bulk.unackedCount;
+      }
+      var sum = 0;
+      for (final peer in h._peers.values) {
+        sum += peer.channel.unackedCount + peer.bulk.unackedCount;
+      }
+      return sum;
+    }
+    final c = _client;
+    return c == null ? 0 : c.channel.unackedCount + c.bulk.unackedCount;
+  }
+
+  /// The bytes of the fragments counted by [reliableBacklog] (message
+  /// bytes, without packet or fragment headers).
+  int reliableBacklogBytes([int? peerId]) {
+    final h = _host;
+    if (h != null) {
+      if (peerId != null) {
+        final peer = h._peers[peerId];
+        return peer == null
+            ? 0
+            : peer.channel.unackedBytes + peer.bulk.unackedBytes;
+      }
+      var sum = 0;
+      for (final peer in h._peers.values) {
+        sum += peer.channel.unackedBytes + peer.bulk.unackedBytes;
+      }
+      return sum;
+    }
+    final c = _client;
+    return c == null ? 0 : c.channel.unackedBytes + c.bulk.unackedBytes;
+  }
+
   /// Reason the last [join] failed, or the last session ended.
   String? get lastError => _lastError;
 

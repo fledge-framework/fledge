@@ -207,6 +207,32 @@ class NetworkHost {
   /// Whether the host is running.
   bool get isRunning => _running;
 
+  /// Bytes this host has sent, to every address (handshake answers
+  /// included): whole packets as fledge_net builds them, before any
+  /// transport encryption or framing. Per peer: [Peer.bytesSent].
+  int get bytesSent => _bytesSent;
+  int _bytesSent = 0;
+
+  /// Bytes of every datagram this host has received, from any address
+  /// (including ones it then dropped). Per peer: [Peer.bytesReceived].
+  int get bytesReceived => _bytesReceived;
+  int _bytesReceived = 0;
+
+  /// Packets this host has sent (see [bytesSent]).
+  int get packetsSent => _packetsSent;
+  int _packetsSent = 0;
+
+  /// Datagrams this host has received (see [bytesReceived]).
+  int get packetsReceived => _packetsReceived;
+  int _packetsReceived = 0;
+
+  /// Sends [data] to [address], counting it.
+  Future<void> _send(NetAddress address, Uint8List data) {
+    _bytesSent += data.length;
+    _packetsSent++;
+    return transport.send(address, data);
+  }
+
   /// Start hosting a session.
   Future<void> start(int port) async {
     if (_running) throw StateError('Host already running');
@@ -261,10 +287,13 @@ class NetworkHost {
     }
 
     for (final (address, data) in notices) {
-      await transport.send(address, data);
+      await _send(address, data);
     }
-    for (final peer in peers) {
-      peer.markSent();
+    for (var i = 0; i < peers.length; i++) {
+      final peer = peers[i];
+      peer
+        ..markSent()
+        ..countSent(notices[i].$2.length);
       if (identical(_peers[peer.id], peer)) _removePeer(peer, reason);
     }
 
@@ -275,7 +304,7 @@ class NetworkHost {
       }
       for (final (address, data) in notices) {
         try {
-          await transport.send(address, data);
+          await _send(address, data);
         } catch (_) {
           // Transport closed or failing: nothing more to do.
         }
@@ -357,6 +386,8 @@ class NetworkHost {
   }
 
   void _handlePacket(ReceivedPacket received) {
+    _bytesReceived += received.data.length;
+    _packetsReceived++;
     try {
       _handlePacketUnchecked(received);
     } on RangeError {
@@ -376,6 +407,7 @@ class NetworkHost {
 
     // Find or create peer
     final peer = _peersByAddress[received.source];
+    peer?.countReceived(received.data.length);
 
     // A duplicate `disconnect` (clients send several copies) from an
     // address that has already left lands in the `peer == null` branch
@@ -571,7 +603,8 @@ class NetworkHost {
     Uint8List payload,
   ) async {
     final data = _buildPacket(peer, type, payload);
-    await transport.send(peer.address, data);
+    peer.countSent(data.length);
+    await _send(peer.address, data);
     peer.markSent();
   }
 
@@ -596,7 +629,7 @@ class NetworkHost {
       timestamp: clock.nowMs32,
     );
     final packet = Packet(header: header, payload: builder.build());
-    await transport.send(address, packet.toBytes());
+    await _send(address, packet.toBytes());
   }
 
   Future<void> _sendAccept(Peer peer) async {

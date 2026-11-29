@@ -102,6 +102,7 @@ await saveManager.load(world, slotName: 'slot1', fromBackup: true);
 ```
 
 - Saves are written atomically (`<slot>.json.tmp`, then renamed), so a crash mid-save never truncates the current file.
+- `save` reads the world synchronously and copies its data into a background isolate, which encodes it; the file is then written asynchronously. The frame that calls it pays only for the reading and the copy, so a frame driver can leave it unawaited: later frames can't change what's written. Saves, loads and deletes of one slot run in call order; await `saveManager.idle` before exiting.
 - Files from a newer `formatVersion`, or with a missing migration step, are refused (`load` returns `null`) without touching resources. With no `migrations` registered, older files load as-is.
 - `baseDirectory` overrides the app documents directory (useful for tests).
 

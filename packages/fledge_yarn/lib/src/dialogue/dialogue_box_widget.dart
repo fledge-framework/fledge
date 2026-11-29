@@ -56,6 +56,13 @@ class DialogueBoxTheme {
   /// hints that carry more than text, such as a controller button's icon.
   final DialogueHintBuilder? continueHintBuilder;
 
+  /// Default text style of [DialogueBoxWidget.footer] (null: the
+  /// [continueHintStyle]).
+  final TextStyle? footerStyle;
+
+  /// Space above [DialogueBoxWidget.footer].
+  final double footerSpacing;
+
   const DialogueBoxTheme({
     this.contentPadding = const EdgeInsets.all(12),
     this.backgroundColor = const Color(0xE6202028),
@@ -84,6 +91,8 @@ class DialogueBoxTheme {
     this.continueHint = 'Continue',
     this.continueHintStyle = const TextStyle(fontSize: 10, color: Colors.grey),
     this.continueHintBuilder,
+    this.footerStyle,
+    this.footerSpacing = 8,
   });
 
   Widget frame(BuildContext context, Widget child) {
@@ -101,7 +110,7 @@ class DialogueBoxTheme {
 
 /// The base dialogue box: the current line (typed so far) with its speaker
 /// and optional portrait, the pending choice's options with the highlight,
-/// and a continue hint.
+/// a continue hint, and an optional [footer] the game supplies.
 ///
 /// Presentation only: it reads [state] and reports taps through
 /// [onAdvance] (tap on the box, not while a choice is pending),
@@ -123,6 +132,14 @@ class DialogueBoxWidget extends StatelessWidget {
   /// Extra widget at the right of the header (e.g. an affinity meter).
   final Widget? headerTrailing;
 
+  /// A line at the bottom of the box, under the text, the choices and the
+  /// continue hint, shown whenever the box is (while the line types and
+  /// while a choice is pending too), for status the player should always
+  /// see, such as how many players have pressed on in a shared scene.
+  /// Drawn in [DialogueBoxTheme.footerStyle] unless it sets its own style.
+  /// Null: no footer.
+  final Widget? footer;
+
   final VoidCallback? onAdvance;
   final ValueChanged<int>? onChoiceSelected;
   final ValueChanged<int>? onChoiceHovered;
@@ -134,6 +151,7 @@ class DialogueBoxWidget extends StatelessWidget {
     this.speakerLabel,
     this.portraitBuilder,
     this.headerTrailing,
+    this.footer,
     this.onAdvance,
     this.onChoiceSelected,
     this.onChoiceHovered,
@@ -144,6 +162,9 @@ class DialogueBoxWidget extends StatelessWidget {
 
   /// Key of the speaker label.
   static const Key speakerKey = ValueKey('dialogue-speaker');
+
+  /// Key of the [footer]'s slot.
+  static const Key footerKey = ValueKey('dialogue-footer');
 
   @override
   Widget build(BuildContext context) {
@@ -211,6 +232,15 @@ class DialogueBoxWidget extends StatelessWidget {
                   size: 12,
                 ),
               ],
+            ),
+          ),
+        if (footer case final footer?)
+          Padding(
+            key: footerKey,
+            padding: EdgeInsets.only(top: theme.footerSpacing),
+            child: DefaultTextStyle.merge(
+              style: theme.footerStyle ?? theme.continueHintStyle,
+              child: footer,
             ),
           ),
       ],

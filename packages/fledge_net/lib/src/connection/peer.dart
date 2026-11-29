@@ -90,6 +90,36 @@ class Peer {
     lastSendMs = clock.nowMs - DateTime.now().difference(value).inMilliseconds;
   }
 
+  /// Bytes sent to this peer: whole packets as fledge_net builds them
+  /// (header included), before any transport encryption or framing.
+  int get bytesSent => _bytesSent;
+  int _bytesSent = 0;
+
+  /// Bytes received from this peer, measured like [bytesSent].
+  int get bytesReceived => _bytesReceived;
+  int _bytesReceived = 0;
+
+  /// Packets sent to this peer.
+  int get packetsSent => _packetsSent;
+  int _packetsSent = 0;
+
+  /// Packets received from this peer.
+  int get packetsReceived => _packetsReceived;
+  int _packetsReceived = 0;
+
+  /// Count a packet of [bytes] sent to this peer (`NetworkHost` does).
+  void countSent(int bytes) {
+    _bytesSent += bytes;
+    _packetsSent++;
+  }
+
+  /// Count a packet of [bytes] received from this peer (`NetworkHost`
+  /// does).
+  void countReceived(int bytes) {
+    _bytesReceived += bytes;
+    _packetsReceived++;
+  }
+
   /// Custom data attached to the peer.
   final Map<String, dynamic> userData = {};
 

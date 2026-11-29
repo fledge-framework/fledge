@@ -82,6 +82,8 @@ The resource that runs a session. Get it with `world.getResource<NetworkSession>
 | `localPeerId` | `int?`: `0` while hosting, the assigned peer id on a client, `null` offline. |
 | `peerIds` | Host: connected peer ids, ascending. |
 | `rttMs([peerId])` | Round-trip time in ms: to `peerId` on the host, to the host on a client. `0` until measured. |
+| `bytesSent([peerId])`, `bytesReceived([peerId])` | Traffic this session: with `peerId` on the host, to and from that peer; without it, the host's total (every address, handshakes included); on a client, to and from the host. `0` offline. Whole packets as fledge_net builds them, before transport encryption or framing. Each session counts from `0`, and a peer's count goes when it leaves, so sample it over time for a rate. |
+| `reliableBacklog([peerId])`, `reliableBacklogBytes([peerId])` | Reliable fragments queued or sent and not yet acknowledged, control and bulk channels together (and their message bytes): to `peerId` on the host (summed over every peer without it), to the host on a client. A backlog that keeps growing means the link can't keep up with what is sent reliably. |
 | `lastSnapshotTick` | The newest host tick whose state this instance has (client: newest snapshot; host: current tick). |
 | `stats` | `NetworkStats` counters (below). |
 | `tickSync` | Client: the `ClientTickSync` (lead, RTT, error), for diagnostics. |

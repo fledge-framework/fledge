@@ -373,8 +373,8 @@ ignores the command outside a dialogue.
 ## The dialogue box widget
 
 `DialogueBoxWidget` draws a `DialogueState`: the speaker, the typed-so-far
-line, an optional portrait, the choices with the highlight, and a continue
-hint. It only reports taps; you turn them into requests. It draws nothing
+line, an optional portrait, the choices with the highlight, a continue
+hint and an optional footer. It only reports taps; you turn them into requests. It draws nothing
 when no dialogue is active, or while one is held.
 
 ```dart
@@ -426,13 +426,16 @@ class DialogueOverlay extends StatelessWidget {
 | `speakerLabel` | Maps a line's `character` to a display name (null, or returning null: as written) |
 | `portraitBuilder` | `(context, line) => Widget?`, shown left of the text |
 | `headerTrailing` | A widget at the right of the speaker row, such as an affinity meter |
+| `footer` | A widget at the bottom of the box, under the continue hint, shown whenever the box is (while the line types and while choices are up too), such as how many players are ready in a shared scene. Null: none |
 | `onAdvance`, `onChoiceSelected`, `onChoiceHovered` | Tap on the box (not while a choice is up), tap on a choice, pointer entering a choice |
 
 `DialogueBoxTheme` sets colours, text styles, padding and the minimum text
 height. `frameBuilder: (context, child) => ...` replaces the default
 rectangle (for a nine-slice frame, say), `continueHint` sets the hint under
 a finished line (null hides it), and `continueHintBuilder` draws the hint
-yourself, for example with a controller button icon. `DialogueChoiceList`
+yourself, for example with a controller button icon. `footerStyle` is the
+footer's default text style (null: the continue hint's) and `footerSpacing`
+the gap above it. `DialogueChoiceList`
 is the choice list on its own, for any dialogue-styled prompt.
 
 For keyboard or controller input, send `DialogueCursorMoved` and

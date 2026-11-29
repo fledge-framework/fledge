@@ -38,8 +38,9 @@ Every send is one unreliable datagram: it may be lost, duplicated or reordered. 
 | `sendTo(peerId, type, data)` | Send to one peer. |
 | `broadcast(type, data)`, `broadcastExcept(excludeId, type, data)` | Send to every connected peer (but one). |
 | `disconnectPeer(id, reason)` | Kick a peer. It's removed after the first notice copy. |
-| `peers`, `peerCount`, `getPeer(id)` | Connected `Peer`s (`id`, `address`, `identity`, `state`, `rtt`, `timeSinceLastReceive`). |
+| `peers`, `peerCount`, `getPeer(id)` | Connected `Peer`s (`id`, `address`, `identity`, `state`, `rtt`, `timeSinceLastReceive`, and the traffic counters `bytesSent`, `bytesReceived`, `packetsSent`, `packetsReceived`). |
 | `isRunning` | Whether the host is started. |
+| `bytesSent`, `bytesReceived`, `packetsSent`, `packetsReceived` | Traffic since the host was created, to and from every address (handshake answers, and datagrams it then dropped, included). Whole packets as fledge_net builds them, before any transport encryption or framing; per peer on `Peer`. |
 | `roomCode` | A random 6-letter code generated on creation, for your own lobby or matchmaking use. |
 | `onPeerConnected`, `onPeerDisconnected`, `onData`, `onProtocolMismatch` | Event streams. `onData` carries every packet type except the connection layer's own (connect, disconnect, ping, pong). |
 
@@ -89,6 +90,7 @@ await client.send(PacketType.custom, (PacketBuilder()..writeString('hello')).bui
 | `state`, `isConnected` | `ClientState.disconnected`, `connecting`, `connected` or `failed`. |
 | `localPeerId` | The peer id the host assigned. |
 | `rtt` | Smoothed round-trip time in ms. |
+| `bytesSent`, `bytesReceived`, `packetsSent`, `packetsReceived` | Traffic to and from the host since the client was created (connect attempts included), measured like the host's. |
 | `hostAddress` | The host's numeric address after resolution. |
 | `lastStateReason` | Reason from the last state change (`Authentication failed`, `Connection timeout`, the host's disconnect reason). Never contains credentials. |
 | `onStateChange`, `onData`, `onProtocolMismatch` | Event streams. |
