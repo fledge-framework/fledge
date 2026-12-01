@@ -587,16 +587,24 @@ void main() {
       final encodeTimes = [for (var i = 0; i < 3; i++) timeEncoding()]..sort();
       final encodeOnMain = encodeTimes[1];
 
-      colony.sol = 2;
-      final saving = manager.save(world);
-      // From here on: the encoding, the temp file, the backup, the rename.
-      final worst = await longestStall(saving);
-      expect(await saving, isTrue);
+      // The best of a few saves: on a shared CI runner any one of them can
+      // be stalled by the OS or by a GC pause (the encoder's isolate shares
+      // this heap), but encoding on this isolate would stall every one of
+      // them for about encodeOnMain.
+      final stalls = <int>[];
+      for (var sol = 2; sol <= 4; sol++) {
+        colony.sol = sol;
+        final saving = manager.save(world);
+        // From here on: the encoding, the temp file, the backup, the rename.
+        stalls.add(await longestStall(saving));
+        expect(await saving, isTrue);
+      }
+      stalls.sort();
       expect(
-        worst,
+        stalls.first,
         lessThan(encodeOnMain ~/ 4),
         reason:
-            'longest stall $worst us beside the save; encoding on this '
+            'longest stalls $stalls us beside the saves; encoding on this '
             'isolate takes $encodeOnMain us',
       );
 
@@ -606,7 +614,7 @@ void main() {
       expect(bytes, JsonUtf8Encoder('  ').convert(saved));
       expect(bytes.length, greaterThan(1000000));
       expect((saved['resources'] as Map)['colony'], colony.toSaveJson());
-      expect(readRaw('save.backup.json')['resources']['colony']['sol'], 1);
+      expect(readRaw('save.backup.json')['resources']['colony']['sol'], 3);
     });
   });
 }
