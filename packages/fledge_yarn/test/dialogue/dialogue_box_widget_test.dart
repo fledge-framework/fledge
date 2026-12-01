@@ -32,8 +32,9 @@ void main() {
     MaterialApp(
       home: Scaffold(
         body: Center(
-          child: SizedBox(
-            width: 600,
+          // At most 600 wide, as a game's screen gives it: the box fills it.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
             child: DialogueBoxWidget(
               state: h.state,
               theme: theme,
@@ -80,6 +81,85 @@ Guide: After the beat.
     expect(find.text('After the beat.'), findsOneWidget);
   });
 
+  /// The typed part of the line on screen (the rest is laid out too, in a
+  /// transparent span after it).
+  String shownText(WidgetTester tester) {
+    final text = tester.widget<Text>(find.byKey(DialogueBoxWidget.textKey));
+    final spans = (text.textSpan! as TextSpan).children!;
+    return (spans.first as TextSpan).text!;
+  }
+
+  Size boxSize(WidgetTester tester) =>
+      tester.getSize(find.byKey(DialogueBoxWidget.boxKey));
+
+  testWidgets('the box keeps one size while a line types: the whole line is '
+      'laid out from the first letter, wrapped as it will be', (tester) async {
+    h.project.parse('''
+title: long_line
+---
+Guide: A line long enough to wrap over several lines of the box, so that a box which grew with its text would get taller as well as wider while it types.
+===
+''');
+    // No minimum height and no continue hint: only the text sizes the box.
+    const theme = DialogueBoxTheme(textMinHeight: 0, continueHint: null);
+    await h.start('long_line');
+    await pumpBox(tester, theme: theme);
+    final line = h.state.currentLine!.text;
+    expect(h.state.visibleCharacterCount, lessThan(5));
+    final size = boxSize(tester);
+    final textSize = tester.getSize(find.byKey(DialogueBoxWidget.textKey));
+    expect(size.width, 600, reason: 'the box fills its width from the start');
+    expect(
+      textSize.height,
+      greaterThan(3 * theme.textStyle.fontSize!),
+      reason: 'the untyped rest already takes its lines',
+    );
+    var steps = 0;
+    while (!h.state.isLineComplete) {
+      await h.tick(0.1);
+      await pumpBox(tester, theme: theme);
+      expect(boxSize(tester), size, reason: shownText(tester));
+      expect(
+        tester.getSize(find.byKey(DialogueBoxWidget.textKey)),
+        textSize,
+        reason: shownText(tester),
+      );
+      steps++;
+    }
+    expect(steps, greaterThan(3), reason: 'it typed in several steps');
+    expect(shownText(tester), line);
+  });
+
+  testWidgets('with contentMinHeight a line without a portrait gets the same '
+      'box as one with a portrait, typing or typed', (tester) async {
+    const theme = DialogueBoxTheme(contentMinHeight: 128);
+    // A portrait for a speaker's lines, none for narration.
+    Widget? portrait(BuildContext context, DialogueLine line) =>
+        line.character == null
+        ? null
+        : const SizedBox.square(key: ValueKey('portrait'), dimension: 128);
+
+    await h.start('intro');
+    await h.tick(1);
+    await pumpBox(tester, theme: theme, portraitBuilder: portrait);
+    expect(find.byKey(const ValueKey('portrait')), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+    final withPortrait = boxSize(tester);
+
+    h = DialogueHarness();
+    await h.start('narration');
+    await pumpBox(tester, theme: theme, portraitBuilder: portrait);
+    expect(h.state.currentLine!.character, isNull);
+    expect(find.byKey(const ValueKey('portrait')), findsNothing);
+    expect(h.state.isLineComplete, isFalse);
+    expect(boxSize(tester), withPortrait, reason: 'typing, no portrait');
+
+    await h.tick(1);
+    await pumpBox(tester, theme: theme, portraitBuilder: portrait);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(boxSize(tester), withPortrait, reason: 'typed, no portrait');
+  });
+
   testWidgets('shows the speaker from the line and the typed text', (
     tester,
   ) async {
@@ -90,11 +170,17 @@ Guide: After the beat.
       tester.widget<Text>(find.byKey(DialogueBoxWidget.speakerKey)).data,
       'Guide',
     );
-    expect(find.text('Hell'), findsOneWidget);
+    expect(shownText(tester), 'Hell');
+    expect(
+      find.text('Hello there!'),
+      findsOneWidget,
+      reason: 'the whole line is laid out, the rest transparent',
+    );
     expect(find.text('Continue'), findsNothing, reason: 'still typing');
 
     await h.tick(1);
     await pumpBox(tester);
+    expect(shownText(tester), 'Hello there!');
     expect(find.text('Hello there!'), findsOneWidget);
     expect(find.text('Continue'), findsOneWidget);
   });
@@ -128,7 +214,7 @@ Guide: After the beat.
     await h.start('intro');
     await h.tick(0.1);
     await pumpBox(tester, footer: footer);
-    expect(find.text('Hell'), findsOneWidget);
+    expect(shownText(tester), 'Hell');
     expect(find.text('Continue'), findsNothing, reason: 'still typing');
     expect(find.text('ready (0 of 2)'), findsOneWidget);
     expect(

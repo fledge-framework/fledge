@@ -226,15 +226,29 @@ class DialogueStartSystem implements System {
 ///    selects the highlighted option; else completes the line's typing if
 ///    it's still typing; else advances.
 ///
+/// With [showChoicesOnceTyped], a line that leads straight into a choice
+/// ([DialogueState.choicesFollow]) brings its options up as soon as it is
+/// typed, with no press: the choice comes up on the tick the typing ends,
+/// or at once when an advance finishes the typing. Nothing else is applied
+/// that tick, so the advance that finished the typing, or one arriving as
+/// the options appear, never selects an option (steps 2 to 4 wait for the
+/// next tick).
+///
 /// A dialogue started this tick (by [DialogueStartSystem], which runs
 /// first) ignores the tick's requests — they predate it.
 class DialogueAdvanceSystem implements System {
   final DialogueCommandAccess commandAccess;
   final DialogueTimeSource timeSource;
 
+  /// Whether a line that leads straight into a choice brings the options
+  /// up as soon as it is typed (true), or waits for an advance as other
+  /// lines do (false, the default). See the class documentation.
+  final bool showChoicesOnceTyped;
+
   const DialogueAdvanceSystem({
     this.commandAccess = const DialogueCommandAccess(),
     this.timeSource = DialogueTimeSource.wallTime,
+    this.showChoicesOnceTyped = false,
   });
 
   static const String systemName = 'DialogueAdvanceSystem';
@@ -316,6 +330,12 @@ class DialogueAdvanceSystem implements System {
       return;
     }
 
+    // Typed (or a press finished the typing) and a choice follows: the
+    // options come up, and nothing else this tick, so no press selects one.
+    if (showChoicesOnceTyped && _showChoicesOnceTyped(world, state, runner)) {
+      return;
+    }
+
     // 2. A choice from any sender.
     if (state.isWaitingForChoice) {
       for (final request
@@ -347,6 +367,27 @@ class DialogueAdvanceSystem implements System {
       runner.advance();
       _syncFromRunner(world, state);
     }
+  }
+
+  /// Brings up the choice that follows the typed line (see
+  /// [showChoicesOnceTyped]); whether it did.
+  static bool _showChoicesOnceTyped(
+    World world,
+    DialogueState state,
+    DialogueRunner runner,
+  ) {
+    if (state.isWaitingForChoice || state._line == null) return false;
+    final pressed = world.eventReader<DialogueAdvanceRequested>().isNotEmpty;
+    if (!state.isLineComplete && !pressed) return false;
+    // What follows the line doesn't change while it's up: look once (a
+    // malformed option condition logs each time it's evaluated).
+    if (state._choicesLookedFor) return false;
+    state._choicesLookedFor = true;
+    if (!runner.choicesFollow) return false;
+    state._completeLine();
+    runner.advance();
+    _syncFromRunner(world, state);
+    return true;
   }
 
   static void _select(

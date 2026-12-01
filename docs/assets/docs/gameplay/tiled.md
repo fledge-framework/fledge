@@ -133,6 +133,11 @@ width, int height)` that decodes the image and registers it in
 `Assets<Texture>`. Width and height come from the tileset; returning the
 decoded image's real size is fine.
 
+Loading the same map text with the same tileset files a second time in one
+process (several worlds in a test run, say) reuses the parsed map and tile
+data, which are read-only once loaded; textures still come from your
+`TextureLoader` each time. `AssetTilemapLoader.clearCache()` forgets them.
+
 `TmxLoader` wraps a `TilemapLoader` and a `TextureLoader` into a `Loader<TilemapAsset>`,
 so maps fit the [asset store](/docs/app/assets). There are two ways to use it.
 

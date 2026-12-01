@@ -108,6 +108,11 @@ class _HostEntity {
   /// they change.
   final Map<int, Uint8List> componentBytes = {};
   final Map<int, int> componentVersions = {};
+
+  /// For components registered with a `version`: the value last encoded
+  /// and the version it reported then, so an unchanged one isn't encoded
+  /// again.
+  final Map<int, (Object?, int)> componentStamps = {};
   int sentParent = 0;
   int sentOwner = 0;
 
@@ -1160,14 +1165,31 @@ class _HostSide {
           .build();
 
   /// [info]'s replicated components, encoded; bumps the version of each
-  /// whose bytes changed since last time.
+  /// whose bytes changed since last time. A component registered with a
+  /// `version` that is still the same value at the same version keeps its
+  /// last bytes, unencoded.
   Map<int, Uint8List> _encodeComponents(World world, _HostEntity info) {
     final components = <int, Uint8List>{};
     for (final c in _registry.components) {
       if (!c.has(world, info.entity)) continue;
-      final bytes = c.encodeFrom(world, info.entity);
-      components[c.index] = bytes;
+      final value = c.get(world, info.entity);
+      final stamp = c.versionOf(value);
       final last = info.componentBytes[c.index];
+      if (stamp != null && last != null) {
+        final (lastValue, lastStamp) =
+            info.componentStamps[c.index] ?? (null, 0);
+        if (identical(lastValue, value) && lastStamp == stamp) {
+          components[c.index] = last;
+          continue;
+        }
+      }
+      final bytes = c.encodeValue(value);
+      components[c.index] = bytes;
+      if (stamp != null) {
+        info.componentStamps[c.index] = (value, stamp);
+      } else {
+        info.componentStamps.remove(c.index);
+      }
       if (last == null || !_sameBytes(last, bytes)) {
         info.componentBytes[c.index] = bytes;
         info.componentVersions[c.index] =
@@ -1175,6 +1197,7 @@ class _HostSide {
       }
     }
     info.componentBytes.removeWhere((i, _) => !components.containsKey(i));
+    info.componentStamps.removeWhere((i, _) => !components.containsKey(i));
     return components;
   }
 

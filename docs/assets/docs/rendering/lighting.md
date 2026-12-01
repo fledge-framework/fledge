@@ -160,6 +160,21 @@ player in the light?").
 `Sprite(emissive: true)` draws after the lighting, at full brightness
 whatever the ambient: lit windows at night, screens, signs.
 
+By default it draws over everything, which is what a marker, an overlay or a
+placement preview needs. Glow that belongs to the scenery sets
+`occludable: true` as well: it keeps its place in the draw order, and an
+ordinary sprite drawn after it that overlaps it covers it, so a lit window
+stays behind a character walking past instead of painting over them.
+
+```dart fragment
+final window = Sprite(texture: glow, emissive: true, occludable: true);
+```
+
+With the canvas backend, the occludable emissive sprites draw into an
+offscreen layer, and each later ordinary sprite that overlaps one erases it
+there (`drawEmissiveSprites`); the rest then draw on top. Other backends draw
+every emissive sprite over everything.
+
 ## How it draws
 
 `LightingPlugin` inserts the ambient, registers `LightExtractor`, and adds a
@@ -171,7 +186,8 @@ Every `FledgeRenderView` then draws, in world space:
 3. the lighting, in the ambient's `blend` mode (`paintOver`):
    `renderLightMap` and `renderLightGlows` for the light map,
    `renderLightsToCanvas` for the additive modes;
-4. the emissive sprites.
+4. the emissive sprites: the occludable ones behind any ordinary sprite drawn
+   in front of them, then the rest over everything.
 
 The lighting covers the visible world plus `LightingViewPass.margin` (4 world
 units), so the edge pixels of a sub-pixel-scrolling camera are covered too.

@@ -297,6 +297,124 @@ void main() {
     });
   });
 
+  group('showChoicesOnceTyped', () {
+    // 'intro': "Hello there!", then "Pick one." leading into three options.
+    Future<void> toPickOne(DialogueHarness h) async {
+      await h.start('intro');
+      await h.advanceLine();
+      expect(h.state.currentLine!.text, 'Pick one.');
+      expect(h.state.isLineComplete, isFalse);
+    }
+
+    test('off (the default): the options wait for an advance', () async {
+      await toPickOne(h);
+      expect(h.state.choicesFollow, isTrue);
+      await h.ticks(60);
+      expect(h.state.isLineComplete, isTrue);
+      expect(h.state.isWaitingForChoice, isFalse);
+      await h.request(const DialogueAdvanceRequested());
+      expect(h.state.isWaitingForChoice, isTrue);
+    });
+
+    test('the options come up on the tick the line is typed, with none '
+        'selected', () async {
+      h = DialogueHarness(showChoicesOnceTyped: true);
+      await h.start('intro');
+      expect(h.state.choicesFollow, isFalse, reason: 'a line follows');
+      await h.ticks(60);
+      expect(
+        h.state.isWaitingForChoice,
+        isFalse,
+        reason: 'only a line that leads into a choice',
+      );
+      await h.advanceLine();
+      expect(h.state.currentLine!.text, 'Pick one.');
+      expect(h.state.choicesFollow, isTrue);
+      while (!h.state.isLineComplete) {
+        expect(h.state.isWaitingForChoice, isFalse, reason: 'still typing');
+        await h.tick(0.05);
+      }
+      expect(h.state.isWaitingForChoice, isTrue);
+      expect(h.state.choicesFollow, isFalse, reason: 'the choice is up');
+      expect(h.state.currentLine!.text, 'Pick one.');
+      expect(h.state.choices, hasLength(3));
+      await h.tick(); // Notifications are seen the tick after.
+      expect(h.state.isWaitingForChoice, isTrue);
+      expect(h.trace.where((t) => t.startsWith('made:')), isEmpty);
+      expect(h.trace.last, 'choices:3');
+    });
+
+    test('a press while the line types finishes it and brings the options '
+        'up; it never selects one', () async {
+      h = DialogueHarness(showChoicesOnceTyped: true);
+      await toPickOne(h);
+      await h.request(const DialogueAdvanceRequested());
+      expect(h.state.isLineComplete, isTrue);
+      expect(h.state.isWaitingForChoice, isTrue);
+      await h.tick();
+      expect(h.state.isWaitingForChoice, isTrue);
+      expect(h.trace.where((t) => t.startsWith('made:')), isEmpty);
+
+      // The next press is the player's answer.
+      await h.request(const DialogueAdvanceRequested());
+      await h.tick();
+      expect(h.trace.where((t) => t.startsWith('made:')), ['made:0']);
+    });
+
+    test('a press arriving on the tick the typing ends does not select '
+        'an option', () async {
+      h = DialogueHarness(showChoicesOnceTyped: true);
+      await toPickOne(h);
+      // One tick long enough to type the rest, with a press in it.
+      await h.request(const DialogueAdvanceRequested(), 5);
+      expect(h.state.isWaitingForChoice, isTrue);
+      await h.tick();
+      expect(h.state.isWaitingForChoice, isTrue);
+      expect(h.trace.where((t) => t.startsWith('made:')), isEmpty);
+    });
+
+    test('a line followed by a command, not a choice, waits for a press '
+        'as before', () async {
+      h = DialogueHarness(showChoicesOnceTyped: true);
+      h.project.parse('''
+title: line_then_command
+---
+Guide: One.
+<<log between>>
+-> Go on
+===
+''');
+      await h.start('line_then_command');
+      expect(h.state.choicesFollow, isFalse);
+      await h.ticks(60);
+      expect(h.state.isLineComplete, isTrue);
+      expect(h.state.isWaitingForChoice, isFalse);
+      expect(h.commandLog, isEmpty);
+      await h.request(const DialogueAdvanceRequested());
+      expect(h.commandLog, ['between']);
+      expect(h.state.isWaitingForChoice, isTrue);
+    });
+
+    test('options whose conditions all fail are no choice: the line waits '
+        'for a press', () async {
+      h = DialogueHarness(showChoicesOnceTyped: true);
+      h.project.parse('''
+title: hidden_options
+---
+Guide: One.
+-> Never <<if false>>
+Guide: Two.
+===
+''');
+      await h.start('hidden_options');
+      expect(h.state.choicesFollow, isFalse);
+      await h.ticks(60);
+      expect(h.state.currentLine!.text, 'One.');
+      await h.request(const DialogueAdvanceRequested());
+      expect(h.state.currentLine!.text, 'Two.');
+    });
+  });
+
   group('skip', () {
     test('passes over the remaining lines, runs every command and <<set>>, '
         'and stops at the next choice', () async {

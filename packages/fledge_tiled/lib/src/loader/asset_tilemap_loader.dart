@@ -13,8 +13,49 @@ import '../resources/tileset_registry.dart';
 import '../terrain/wang_repair.dart';
 import 'tilemap_loader.dart';
 
-/// Cache for loaded TSX content, keyed by file path.
-final Map<String, String> _tsxCache = {};
+/// Parsed maps, by their TMX content: parsing a big map and its tilesets is
+/// most of a load's cost, and the result is read-only once repaired, so a
+/// second load of the same content in this process reuses it. A hit also
+/// needs the TSX files the map names to be the ones it was parsed with.
+final Map<String, _ParsedMap> _parsedMaps = {};
+
+/// Parsed TSX documents, by their content (a tileset shared by many maps is
+/// parsed once).
+final Map<String, Parser> _parsersByContent = {};
+
+/// What a tileset holds apart from its texture, by the content of its TSX
+/// file (external tilesets) or its [Tileset] object (embedded ones), shared
+/// by every load of it.
+final Map<String, _TilesetData> _tilesetDataByContent = {};
+final Expando<_TilesetData> _tilesetDataByTileset = Expando<_TilesetData>(
+  'tileset data',
+);
+
+class _ParsedMap {
+  _ParsedMap(this.map, this.tsx);
+  final TiledMap map;
+  final Map<String, String> tsx;
+}
+
+class _TilesetData {
+  _TilesetData({
+    required this.tileProperties,
+    required this.animations,
+    required this.collisionShapes,
+    required this.tileClasses,
+    required this.ySortSpans,
+    required this.tileImagePaths,
+  });
+  final Map<int, TiledProperties> tileProperties;
+  final Map<int, TileAnimation> animations;
+  final Map<int, List<CollisionShape>> collisionShapes;
+  final Map<int, String> tileClasses;
+  final Map<int, Rect> ySortSpans;
+
+  /// An image collection's tiles: local id to (path as written, width,
+  /// height); the textures come from the caller's loader.
+  final Map<int, (String, int, int)> tileImagePaths;
+}
 
 /// Loader for tilemaps bundled as Flutter assets or loaded from strings.
 ///
@@ -77,16 +118,32 @@ class AssetTilemapLoader implements TilemapLoader {
     // synchronously.
     final provider = await _loadTsxProvider(tmxContent, basePath, tsxLoader);
 
-    // Parse the TMX file
-    final tiledMap = TiledMap.parseTmx(tmxContent, providers: [provider]);
-    repairWangTiles(tiledMap, tmxContent, provider._contents);
+    // Parse the TMX file (or take the parse of the same content and
+    // tilesets: nothing writes to a map once it is loaded).
+    final cached = _parsedMaps[tmxContent];
+    final TiledMap tiledMap;
+    if (cached != null && _sameContents(cached.tsx, provider._contents)) {
+      tiledMap = cached.map;
+    } else {
+      tiledMap = TiledMap.parseTmx(tmxContent, providers: [provider]);
+      repairWangTiles(tiledMap, tmxContent, provider._contents);
+      _parsedMaps[tmxContent] = _ParsedMap(
+        tiledMap,
+        Map.of(provider._contents),
+      );
+    }
 
     // Load all tilesets
     final loadedTilesets = <LoadedTileset>[];
     final animations = <int, TileAnimation>{};
 
     for (final tileset in tiledMap.tilesets) {
-      final loaded = await _loadTileset(tileset, basePath, textureLoader);
+      final loaded = await _loadTileset(
+        tileset,
+        basePath,
+        textureLoader,
+        provider,
+      );
       loadedTilesets.add(loaded);
 
       // Extract animations with global IDs
@@ -108,6 +165,7 @@ class AssetTilemapLoader implements TilemapLoader {
     Tileset tileset,
     String basePath,
     TextureLoader textureLoader,
+    _FledgeTsxProvider provider,
   ) async {
     // An external tileset's images are relative to its own file, which can
     // be in another folder than the map.
@@ -169,11 +227,57 @@ class AssetTilemapLoader implements TilemapLoader {
       ),
     );
 
-    // Extract tile properties, animations, and collision
+    // The tileset's tiles apart from its texture, computed once per tileset
+    // content (it's the same for every map and every load that uses it).
+    final content = tileset.source == null
+        ? null
+        : provider._contents[tileset.source!];
+    final data = content != null
+        ? (_tilesetDataByContent[content] ??= _readTiles(tileset))
+        : (_tilesetDataByTileset[tileset] ??= _readTiles(tileset));
+    final tileImages = <int, TextureHandle>{};
+    for (final MapEntry(key: localId, value: (path, w, h))
+        in data.tileImagePaths.entries) {
+      tileImages[localId] = await textureLoader(
+        _resolvePath(tilesetDir, path),
+        w,
+        h,
+      );
+    }
+
+    return LoadedTileset(
+      source: tileset.source ?? '',
+      name: tileset.name ?? '',
+      firstGid: tileset.firstGid ?? 1,
+      tileWidth: tileWidth,
+      tileHeight: tileHeight,
+      columns: columns > 0 ? columns : 1,
+      tileCount: tileCount > 0 ? tileCount : 1,
+      spacing: tileset.spacing,
+      margin: tileset.margin,
+      atlas: atlas,
+      tileProperties: data.tileProperties,
+      animations: data.animations,
+      collisionShapes: data.collisionShapes,
+      tileImages: tileImages,
+      tileClasses: data.tileClasses,
+      ySortSpans: data.ySortSpans,
+      tileOffset: Offset(
+        (tileset.tileOffset?.x ?? 0).toDouble(),
+        (tileset.tileOffset?.y ?? 0).toDouble(),
+      ),
+    );
+  }
+
+  /// [tileset]'s properties, animations, collision, classes and y-sort
+  /// spans, as read-only maps (they're shared between loads).
+  _TilesetData _readTiles(Tileset tileset) {
+    final tileWidth = tileset.tileWidth ?? 0;
+    final tileHeight = tileset.tileHeight ?? 0;
     final tileProperties = <int, TiledProperties>{};
     final tileAnimations = <int, TileAnimation>{};
     final collisionShapes = <int, List<CollisionShape>>{};
-    final tileImages = <int, TextureHandle>{};
+    final tileImagePaths = <int, (String, int, int)>{};
     final tileClasses = <int, String>{};
 
     for (final tile in tileset.tiles) {
@@ -182,8 +286,8 @@ class AssetTilemapLoader implements TilemapLoader {
       // Image-collection tilesets: each tile is its own image.
       final image = tile.image;
       if (tileset.image == null && image?.source != null) {
-        tileImages[localId] = await textureLoader(
-          _resolvePath(tilesetDir, image!.source!),
+        tileImagePaths[localId] = (
+          image!.source!,
           image.width ?? 0,
           image.height ?? 0,
         );
@@ -244,28 +348,22 @@ class AssetTilemapLoader implements TilemapLoader {
                 .reduce((a, b) => a.expandToInclude(b));
     }
 
-    return LoadedTileset(
-      source: tileset.source ?? '',
-      name: tileset.name ?? '',
-      firstGid: tileset.firstGid ?? 1,
-      tileWidth: tileWidth,
-      tileHeight: tileHeight,
-      columns: columns > 0 ? columns : 1,
-      tileCount: tileCount > 0 ? tileCount : 1,
-      spacing: tileset.spacing,
-      margin: tileset.margin,
-      atlas: atlas,
-      tileProperties: tileProperties,
-      animations: tileAnimations,
-      collisionShapes: collisionShapes,
-      tileImages: tileImages,
-      tileClasses: tileClasses,
-      ySortSpans: ySortSpans,
-      tileOffset: Offset(
-        (tileset.tileOffset?.x ?? 0).toDouble(),
-        (tileset.tileOffset?.y ?? 0).toDouble(),
-      ),
+    return _TilesetData(
+      tileProperties: Map.unmodifiable(tileProperties),
+      animations: Map.unmodifiable(tileAnimations),
+      collisionShapes: Map.unmodifiable(collisionShapes),
+      tileClasses: Map.unmodifiable(tileClasses),
+      ySortSpans: Map.unmodifiable(ySortSpans),
+      tileImagePaths: Map.unmodifiable(tileImagePaths),
     );
+  }
+
+  /// Forgets every parsed map and tileset this process holds: for a test
+  /// that changes the files a path names, or a game that is done loading.
+  static void clearCache() {
+    _parsedMaps.clear();
+    _parsersByContent.clear();
+    _tilesetDataByContent.clear();
   }
 
   /// Pre-loads all TSX files referenced in the TMX content and wraps them in a
@@ -288,8 +386,9 @@ class AssetTilemapLoader implements TilemapLoader {
 
       final tsxPath = _resolvePath(basePath, source);
 
-      // Load the TSX content if not cached (cache is shared across map loads).
-      final content = _tsxCache[tsxPath] ??= await loadString(tsxPath);
+      // Read every time: a path can name other content in another bundle,
+      // and the parse caches below are keyed by content.
+      final content = await loadString(tsxPath);
       contents[source] = content;
     }
 
@@ -364,7 +463,9 @@ class _FledgeTsxProvider implements ParserProvider {
 
   @override
   Parser getSource(String path) {
-    return _parserCache[path] ??= Parser.fromString(_contents[path]!);
+    final content = _contents[path]!;
+    return _parserCache[path] ??= _parsersByContent[content] ??=
+        Parser.fromString(content);
   }
 }
 
@@ -384,4 +485,12 @@ String normalizeAssetPath(String path) {
     }
   }
   return '${absolute ? '/' : ''}${out.join('/')}';
+}
+
+bool _sameContents(Map<String, String> a, Map<String, String> b) {
+  if (a.length != b.length) return false;
+  for (final MapEntry(:key, :value) in a.entries) {
+    if (b[key] != value) return false;
+  }
+  return true;
 }

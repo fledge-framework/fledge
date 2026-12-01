@@ -212,6 +212,7 @@ systems change it; everything else reads it.
 | `visibleText`, `visibleCharacterCount`, `typewriterProgress`, `isLineComplete` | Typewriter progress of `currentLine` |
 | `isWaitingForChoice`, `choices`, `cursorIndex` | The pending choice: a list of `DialogueChoice` (`text`, `tags`, `hasTag()`) and the highlighted index |
 | `timeoutChoiceIndex` | The pending choice tagged `#timeout`, or null |
+| `choicesFollow` | The line on screen leads straight into a choice (the next statement is a set of options, at least one available) |
 | `isHeld`, `holdTokens` | Whether a holding command is holding the dialogue, and its tokens |
 | `charactersPerSecond` | Typing speed |
 
@@ -239,6 +240,7 @@ separately (see [Variables and saving](#variables-and-saving)).
 ```dart
 final plugin = DialogueCorePlugin(
   charactersPerSecond: 60, // 0 or less shows each line at once
+  showChoicesOnceTyped: true, // default false
   schedule: Schedules.update, // the default
   commandAccess: const DialogueCommandAccess(
     resourceWrites: {Inventory},
@@ -246,6 +248,14 @@ final plugin = DialogueCorePlugin(
   ),
 );
 ```
+
+With `showChoicesOnceTyped`, a line that leads straight into a choice
+brings its options up as soon as it is typed, with no press. A press while
+it types finishes it and brings the options up; that press, or one arriving
+on the tick the options appear, never selects an option. Off, the options
+wait for an advance, as any next line does. A command, `<<set>>` or `<<if>>`
+between the line and the options means the line waits for a press either
+way.
 
 The plugin adds `DialogueStartSystem` and then `DialogueAdvanceSystem` to
 `schedule`. Your command handlers run inside those systems, so declare what
@@ -429,8 +439,17 @@ class DialogueOverlay extends StatelessWidget {
 | `footer` | A widget at the bottom of the box, under the continue hint, shown whenever the box is (while the line types and while choices are up too), such as how many players are ready in a shared scene. Null: none |
 | `onAdvance`, `onChoiceSelected`, `onChoiceHovered` | Tap on the box (not while a choice is up), tap on a choice, pointer entering a choice |
 
+The box keeps one size while a line types: the whole line is laid out from
+its first letter, the untyped rest drawn transparent, so neither its width
+nor its line breaks change, and the box fills the width it's given (where
+that width is bounded) whether or not the line has a portrait. The text of
+the line has the key `DialogueBoxWidget.textKey`.
+
 `DialogueBoxTheme` sets colours, text styles, padding and the minimum text
-height. `frameBuilder: (context, child) => ...` replaces the default
+height (`textMinHeight`). `contentMinHeight` is the minimum height of
+everything inside the frame, portrait included: set it to your portrait's
+height and lines without one (narration) get a box as tall as lines with
+one. `frameBuilder: (context, child) => ...` replaces the default
 rectangle (for a nine-slice frame, say), `continueHint` sets the hint under
 a finished line (null hides it), and `continueHintBuilder` draws the hint
 yourself, for example with a controller button icon. `footerStyle` is the

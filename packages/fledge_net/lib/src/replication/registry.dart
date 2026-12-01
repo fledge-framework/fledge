@@ -114,6 +114,13 @@ class ReplicationRegistry {
   /// disappears on clients as ownership changes. For a whole private
   /// entity use `Replicated(ownerOnly: true)` instead.
   ///
+  /// With [version], the host skips encoding a component it has already
+  /// encoded: while the same component value reports the same version, its
+  /// last bytes are reused. For large components that change rarely (a
+  /// player's letters, a long collection), whose encoding every send pass
+  /// would otherwise repeat. The version must change whenever the encoding
+  /// would; a component replaced by another value is always encoded again.
+  ///
   /// **Inside an extension on `ReplicationRegistry`**, call this as
   /// `this.component<T>(...)`: a bare `component<T>(...)` resolves to the
   /// top-level `component` annotation constant exported by `fledge_ecs`
@@ -124,6 +131,7 @@ class ReplicationRegistry {
     NetCodec<T> codec, {
     T Function(T from, T to, double t)? interpolate,
     bool ownerOnly = false,
+    int Function(T value)? version,
   }) {
     _checkMutable();
     if (_componentsByType.containsKey(T)) {
@@ -141,6 +149,7 @@ class ReplicationRegistry {
       codec: codec,
       interpolate: interpolate,
       ownerOnly: ownerOnly,
+      version: version,
     );
     _components.add(rep);
     _componentsByType[T] = rep;
@@ -393,13 +402,20 @@ class ComponentReplicator<T> {
   final T Function(T from, T to, double t)? interpolate;
   final bool ownerOnly;
 
+  /// The registration's `version`, if any.
+  final int Function(T value)? version;
+
   ComponentReplicator({
     required this.index,
     required this.key,
     required this.codec,
     this.interpolate,
     this.ownerOnly = false,
+    this.version,
   });
+
+  /// [value]'s version (a value got from [get]), or null without one.
+  int? versionOf(Object? value) => version?.call(value as T);
 
   int get bit => 1 << index;
 

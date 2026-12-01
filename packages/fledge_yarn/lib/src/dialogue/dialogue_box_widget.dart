@@ -37,9 +37,16 @@ class DialogueBoxTheme {
   final TextStyle speakerStyle;
   final TextStyle textStyle;
 
-  /// Minimum height of the text area (keeps the box from jumping as the
-  /// line types in).
+  /// Minimum height of the text area. The box lays out the whole line from
+  /// the start, so it never grows while the line types; this keeps short
+  /// lines from making a squat box.
   final double textMinHeight;
+
+  /// Minimum height of everything inside the frame (the portrait and the
+  /// text column beside it). Set it to the portrait's height to draw lines
+  /// without a portrait (narration, the game's own voice) in a box as tall
+  /// as those with one. 0: no minimum beyond the content's own.
+  final double contentMinHeight;
 
   final TextStyle choiceStyle;
   final TextStyle selectedChoiceStyle;
@@ -79,6 +86,7 @@ class DialogueBoxTheme {
       height: 1.5,
     ),
     this.textMinHeight = 60,
+    this.contentMinHeight = 0,
     this.choiceStyle = const TextStyle(fontSize: 12, color: Color(0xFFBDBDBD)),
     this.selectedChoiceStyle = const TextStyle(
       fontSize: 12,
@@ -111,6 +119,12 @@ class DialogueBoxTheme {
 /// The base dialogue box: the current line (typed so far) with its speaker
 /// and optional portrait, the pending choice's options with the highlight,
 /// a continue hint, and an optional [footer] the game supplies.
+///
+/// The box keeps one size while a line types: the whole line is laid out
+/// from its first letter (the untyped rest drawn transparent), and the box
+/// fills the width it's given, portrait or not, as long as that width is
+/// bounded. [DialogueBoxTheme.contentMinHeight] evens out the height of
+/// lines with and without a portrait.
 ///
 /// Presentation only: it reads [state] and reports taps through
 /// [onAdvance] (tap on the box, not while a choice is pending),
@@ -166,6 +180,10 @@ class DialogueBoxWidget extends StatelessWidget {
   /// Key of the [footer]'s slot.
   static const Key footerKey = ValueKey('dialogue-footer');
 
+  /// Key of the line's text (a `Text.rich`: the typed part, then the rest
+  /// of the line in a transparent style).
+  static const Key textKey = ValueKey('dialogue-text');
+
   @override
   Widget build(BuildContext context) {
     // Nothing to show while the dialogue is held on a command (a
@@ -200,7 +218,24 @@ class DialogueBoxWidget extends StatelessWidget {
         ],
         ConstrainedBox(
           constraints: BoxConstraints(minHeight: theme.textMinHeight),
-          child: Text(state.visibleText, style: theme.textStyle),
+          // The whole line, laid out from the start so its size and line
+          // breaks never change as it types: the typed part shown, the rest
+          // transparent.
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: state.visibleText),
+                if (line != null &&
+                    state.visibleCharacterCount < line.text.length)
+                  TextSpan(
+                    text: line.text.substring(state.visibleCharacterCount),
+                    style: _untyped(theme.textStyle),
+                  ),
+              ],
+            ),
+            key: textKey,
+            style: theme.textStyle,
+          ),
         ),
         if (waiting && state.choices.isNotEmpty)
           Padding(
@@ -252,17 +287,40 @@ class DialogueBoxWidget extends StatelessWidget {
       onTap: waiting ? null : onAdvance,
       child: theme.frame(
         context,
-        portrait == null
-            ? content
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  portrait,
-                  const SizedBox(width: 12),
-                  Expanded(child: content),
-                ],
-              ),
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: theme.contentMinHeight),
+          child: portrait == null
+              // Full width where the width is bounded (Align shrinks to the
+              // content only where it isn't), as tall as the content.
+              ? Align(
+                  alignment: AlignmentDirectional.topStart,
+                  heightFactor: 1,
+                  child: content,
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    portrait,
+                    const SizedBox(width: 12),
+                    Expanded(child: content),
+                  ],
+                ),
+        ),
       ),
+    );
+  }
+
+  /// [style] for the untyped rest of a line: laid out alike, drawn
+  /// transparent (shadows, decorations and backgrounds included).
+  static TextStyle _untyped(TextStyle style) {
+    const clear = Color(0x00000000);
+    return TextStyle(
+      color: style.foreground == null ? clear : null,
+      foreground: style.foreground == null ? null : (Paint()..color = clear),
+      backgroundColor: style.backgroundColor == null ? null : clear,
+      background: style.background == null ? null : (Paint()..color = clear),
+      shadows: const [],
+      decorationColor: clear,
     );
   }
 }

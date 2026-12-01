@@ -1,4 +1,4 @@
-import 'dart:ui' show Canvas, Color, Offset, Paint, Rect;
+import 'dart:ui' show BlendMode, Canvas, Color, Offset, Paint, Rect;
 
 import 'package:fledge_ecs/fledge_ecs.dart' show App;
 import 'package:flutter/widgets.dart'
@@ -135,7 +135,7 @@ class _FledgeRenderPainter extends CustomPainter {
           for (final pass in passes) {
             pass.paintOver(app.world, target, visible);
           }
-          drawSortedSprites(sorted, drawer, where: (s) => s.emissive);
+          drawEmissiveSprites(sorted, drawer);
         }
       } finally {
         canvasDrawer?.endFrame();
@@ -218,6 +218,100 @@ void drawSortedSprites(
     }
     drawer.drawSpriteBatch(texture, batch);
   }
+}
+
+/// Draws the emissive sprites of [sorted] (in draw order) over the lit
+/// scene. An [ExtractedSprite.occludable] one stays behind whatever stands
+/// in front of it: an ordinary sprite later in the draw order that
+/// overlaps it erases it there, in an offscreen layer (`BlendMode.dstOut`),
+/// so a lit window never paints over someone walking past it. The rest
+/// (markers, previews, overlays) then draw over everything. The layer is
+/// opened on the canvas the drawer draws to ([CanvasSpriteDrawer.canvas]).
+/// Only the canvas backend can erase; on any other, or outside the canvas
+/// drawer's frame, every emissive sprite draws over everything.
+void drawEmissiveSprites(List<ExtractedSprite> sorted, SpriteDrawer drawer) {
+  final canvasDrawer = drawer is CanvasSpriteDrawer ? drawer : null;
+  final canvas = canvasDrawer?.canvas;
+  if (canvasDrawer == null || canvas == null) {
+    drawSortedSprites(sorted, drawer, where: (s) => s.emissive);
+    return;
+  }
+  _drawOccludableEmissive(sorted, canvasDrawer, canvas);
+  drawSortedSprites(sorted, drawer, where: (s) => s.emissive && !s.occludable);
+}
+
+/// The occludable emissive sprites of [sorted], each erased where a later
+/// ordinary sprite overlaps it ([drawEmissiveSprites]).
+void _drawOccludableEmissive(
+  List<ExtractedSprite> sorted,
+  CanvasSpriteDrawer canvasDrawer,
+  Canvas canvas,
+) {
+  final drawer = canvasDrawer;
+  final lit = <Rect>[];
+  final draw = <ExtractedSprite>[];
+  Rect? litBounds;
+  for (final s in sorted) {
+    if (s.emissive && !s.occludable) continue;
+    if (s.emissive) {
+      final bounds = spriteWorldBounds(s);
+      lit.add(bounds);
+      litBounds = litBounds?.expandToInclude(bounds) ?? bounds;
+      draw.add(s);
+    } else if (litBounds != null) {
+      final bounds = spriteWorldBounds(s);
+      if (bounds.overlaps(litBounds) && lit.any(bounds.overlaps)) draw.add(s);
+    }
+  }
+  if (draw.isEmpty) return;
+  // Nothing in front of any of them: no layer needed.
+  if (draw.length == lit.length) {
+    drawSortedSprites(draw, drawer);
+    return;
+  }
+  final paint = canvasDrawer.paint;
+  final previous = paint.blendMode;
+  // Only where the emissive sprites are: nothing outside it is drawn or
+  // erased.
+  canvas.saveLayer(litBounds, Paint());
+  try {
+    var i = 0;
+    while (i < draw.length) {
+      final emissive = draw[i].emissive;
+      var j = i;
+      while (j < draw.length && draw[j].emissive == emissive) {
+        j++;
+      }
+      paint.blendMode = emissive ? previous : BlendMode.dstOut;
+      drawSortedSprites(draw.sublist(i, j), drawer);
+      i = j;
+    }
+  } finally {
+    paint.blendMode = previous;
+    canvas.restore();
+  }
+}
+
+/// The world-space box [s] covers: its drawn rect (as [_toBackendSprite]
+/// places it) through its transform. Allocates only the result: it runs
+/// for many sprites a frame.
+Rect spriteWorldBounds(ExtractedSprite s) {
+  final w = s.size.x, h = s.size.y;
+  final left = (0.5 - s.anchor.x) * w - w / 2;
+  final top = (0.5 - s.anchor.y) * h - h / 2;
+  final right = left + w, bottom = top + h;
+  final m = s.transform.storage;
+  final a = m[0], b = m[1], c = m[3], d = m[4], e = m[6], f = m[7];
+  // The corners' extremes: each axis's minimum and maximum come from the
+  // rect's edges independently.
+  final x1 = a * left, x2 = a * right, x3 = c * top, x4 = c * bottom;
+  final y1 = b * left, y2 = b * right, y3 = d * top, y4 = d * bottom;
+  return Rect.fromLTRB(
+    (x1 < x2 ? x1 : x2) + (x3 < x4 ? x3 : x4) + e,
+    (y1 < y2 ? y1 : y2) + (y3 < y4 ? y3 : y4) + f,
+    (x1 > x2 ? x1 : x2) + (x3 > x4 ? x3 : x4) + e,
+    (y1 > y2 ? y1 : y2) + (y3 > y4 ? y3 : y4) + f,
+  );
 }
 
 /// Build a [BackendSpriteData] from an [ExtractedSprite], mirroring

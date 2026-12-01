@@ -22,11 +22,15 @@ class DialogueHarness {
   DialogueHarness({
     List<String> yarnFiles = const ['test/dialogue/fixtures/core.yarn'],
     double charactersPerSecond = 40,
+    bool showChoicesOnceTyped = false,
   }) : app = App()
          ..insertResource(WallTime())
          ..addPlugin(YarnPlugin())
          ..addPlugin(
-           DialogueCorePlugin(charactersPerSecond: charactersPerSecond),
+           DialogueCorePlugin(
+             charactersPerSecond: charactersPerSecond,
+             showChoicesOnceTyped: showChoicesOnceTyped,
+           ),
          ) {
     for (final path in yarnFiles) {
       project.parse(readYarn(path));

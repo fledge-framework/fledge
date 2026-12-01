@@ -150,9 +150,16 @@ class Sprite {
   /// Whether the sprite gives off its own light: `FledgeRenderView` draws
   /// it after the `ViewPass.paintOver` passes, so a lighting pass that
   /// darkens the scene leaves it at full brightness (lit windows,
-  /// screens, signs). It still sorts with the other emissive sprites by
-  /// [layer] and sub-order.
+  /// screens, signs, overlays). By default it draws over everything, the
+  /// way a marker or a placement preview must; set [occludable] for glow
+  /// that belongs to the scenery.
   bool emissive;
+
+  /// Whether an [emissive] sprite keeps its place in the draw order
+  /// ([layer] and sub-order), so an ordinary sprite drawn after it that
+  /// overlaps it covers it: a lit window behind someone walking past
+  /// (`drawEmissiveSprites`). Ignored when [emissive] is false.
+  bool occludable;
 
   /// Creates a sprite component.
   Sprite({
@@ -166,6 +173,7 @@ class Sprite {
     this.layer = DrawLayer.characters,
     this.layerSubOrder = 0,
     this.emissive = false,
+    this.occludable = false,
   }) : anchor = anchor ?? Vector2(0.5, 0.5);
 
   /// The effective source rectangle.

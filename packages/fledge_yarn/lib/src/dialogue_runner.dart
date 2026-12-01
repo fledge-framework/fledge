@@ -110,6 +110,24 @@ class DialogueRunner {
   /// The current choices available (if state is [DialogueRunnerState.choices]).
   List<Choice> get currentChoices => _currentChoices ?? [];
 
+  /// Whether the current line leads straight into a choice: the runner is
+  /// on a line ([DialogueRunnerState.line]) and the next statement is a
+  /// set of options with at least one available, so [advance] would stop
+  /// at that choice. A command, a `<<set>>` or an `<<if>>` in between
+  /// makes it false. Changes nothing (conditions are only evaluated).
+  bool get choicesFollow {
+    if (_state != DialogueRunnerState.line) return false;
+    final next = _lineIndex + 1;
+    if (next >= _lineQueue.length) return false;
+    final statement = _lineQueue[next];
+    if (statement is! ChoiceSet) return false;
+    return statement.choices.any(
+      (choice) =>
+          choice.condition == null ||
+          variableStorage.evaluateCondition(choice.condition!),
+    );
+  }
+
   /// The title of the current node.
   String? get currentNodeTitle => _currentNode?.title;
 

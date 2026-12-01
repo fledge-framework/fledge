@@ -80,6 +80,10 @@ class ExtractedSprite with ExtractedData, SortableExtractedData {
   /// (`Sprite.emissive`).
   final bool emissive;
 
+  /// Whether an emissive sprite is covered by ordinary sprites drawn after
+  /// it (`Sprite.occludable`).
+  final bool occludable;
+
   /// Creates extracted sprite data.
   const ExtractedSprite({
     required this.entity,
@@ -95,6 +99,7 @@ class ExtractedSprite with ExtractedData, SortableExtractedData {
     required this.anchor,
     required this.size,
     this.emissive = false,
+    this.occludable = false,
   });
 
   /// Whether the sprite is flipped horizontally.
@@ -249,6 +254,7 @@ class SpriteExtractor extends CulledSpriteExtractor<Sprite> {
     anchor: component.anchor.clone(),
     size: size,
     emissive: component.emissive,
+    occludable: component.occludable,
   );
 }
 

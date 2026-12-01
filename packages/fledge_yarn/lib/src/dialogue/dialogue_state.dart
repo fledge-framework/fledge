@@ -70,6 +70,10 @@ class DialogueState {
   bool _startedThisTick = false;
   final List<Object> _holds = [];
 
+  /// Whether `DialogueAdvanceSystem` has looked for a choice after the
+  /// line on screen (`showChoicesOnceTyped`): it looks once per line.
+  bool _choicesLookedFor = false;
+
   /// Whether a dialogue is running (a line or a choice is up).
   bool get isActive => _runner != null;
 
@@ -89,6 +93,12 @@ class DialogueState {
 
   /// The pending choice's options (empty unless [isWaitingForChoice]).
   List<DialogueChoice> get choices => _choices;
+
+  /// Whether the line on screen leads straight into a choice (its options
+  /// come with the next advance, or as soon as it's typed with
+  /// `DialogueCorePlugin.showChoicesOnceTyped`). False while a choice is
+  /// pending or the dialogue is held.
+  bool get choicesFollow => !isHeld && (_runner?.choicesFollow ?? false);
 
   /// Whether a choice is pending (never while [isHeld]).
   bool get isWaitingForChoice =>
@@ -148,6 +158,7 @@ class DialogueState {
 
   void _showLine(DialogueLine line, {bool complete = false}) {
     _line = line;
+    _choicesLookedFor = false;
     _choices = const [];
     _cursor = 0;
     _visibleCharacters = complete || !_typesGradually
@@ -208,6 +219,7 @@ class DialogueState {
     _cursor = 0;
     _visibleCharacters = 0;
     _startedThisTick = false;
+    _choicesLookedFor = false;
   }
 
   bool get _typesGradually =>

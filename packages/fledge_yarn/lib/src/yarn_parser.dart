@@ -174,6 +174,11 @@ class YarnParser {
     return DialogueLine(text: line, tags: tags, lineId: lineId);
   }
 
+  /// A blank line or a `//` comment: neither ends a choice set or a choice's
+  /// body, and neither is a line.
+  static bool _skippable(String trimmed) =>
+      trimmed.isEmpty || trimmed.startsWith('//');
+
   _LineParseResult _parseChoiceSet(List<String> lines, int startIndex) {
     final choices = <Choice>[];
     var i = startIndex;
@@ -186,11 +191,11 @@ class YarnParser {
       final line = lines[i];
       final trimmed = line.trim();
 
-      if (trimmed == '===' || trimmed.isEmpty && i > startIndex) {
+      if (trimmed == '===' || _skippable(trimmed) && i > startIndex) {
         // Check if next non-empty line is still a choice at same level
         var nextNonEmpty = i + 1;
         while (nextNonEmpty < lines.length &&
-            lines[nextNonEmpty].trim().isEmpty) {
+            _skippable(lines[nextNonEmpty].trim())) {
           nextNonEmpty++;
         }
         if (nextNonEmpty >= lines.length ||
@@ -232,7 +237,10 @@ class YarnParser {
           final bodyTrimmed = bodyLine.trim();
 
           if (bodyTrimmed == '===') break;
-          if (bodyTrimmed.isEmpty) {
+          // A comment is never a line, at any indent: inside a choice's
+          // body it was spoken in development builds (release builds strip
+          // comments before parsing).
+          if (_skippable(bodyTrimmed)) {
             i++;
             continue;
           }

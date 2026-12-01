@@ -31,11 +31,19 @@ class DialogueCorePlugin implements Plugin {
   final DialogueTimeSource timeSource;
   final Schedule schedule;
 
+  /// Whether a line that leads straight into a choice brings its options
+  /// up as soon as it is typed, with no press (a press while it types
+  /// finishes it and brings them up, and never selects one). Off by
+  /// default: the options wait for an advance, as any next line does.
+  /// See [DialogueAdvanceSystem.showChoicesOnceTyped].
+  final bool showChoicesOnceTyped;
+
   DialogueCorePlugin({
     this.charactersPerSecond = 40,
     this.commandAccess = const DialogueCommandAccess(),
     this.timeSource = DialogueTimeSource.wallTime,
     this.schedule = Schedules.update,
+    this.showChoicesOnceTyped = false,
   });
 
   App? _app;
@@ -80,6 +88,7 @@ class DialogueCorePlugin implements Plugin {
         DialogueAdvanceSystem(
           commandAccess: commandAccess,
           timeSource: timeSource,
+          showChoicesOnceTyped: showChoicesOnceTyped,
         ),
         schedule: schedule,
       );

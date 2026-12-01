@@ -85,7 +85,8 @@ world.spawn()
 | `customSize` | `null` | Size in world units. Without it, the source rect's size in pixels. |
 | `flipX`, `flipY` | `false` | Mirror the sprite in its own space, about the anchor. A rotated sprite stays where it is. |
 | `layer`, `layerSubOrder` | `characters`, `0` | Draw order: see [Draw order](/docs/rendering/overview#draw-order). `0` means y-sorted. |
-| `emissive` | `false` | Drawn after the view passes, so lighting doesn't darken it. |
+| `emissive` | `false` | Drawn after the view passes, so lighting doesn't darken it, and over everything (markers, overlays). |
+| `occludable` | `false` | With `emissive`: keeps its place in the draw order, so sprites drawn in front of it cover it (a lit window behind a passer-by). |
 
 `Sprite.region(texture:, region:)` is shorthand for a sprite with a
 `sourceRect`. All fields are mutable: change `sourceRect` to switch frames,

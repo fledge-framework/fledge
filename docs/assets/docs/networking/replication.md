@@ -70,6 +70,7 @@ final int? id = registry.getNetId(entity);
 Every `tickRate / syncRate` ticks (`NetworkConfig.syncInterval`) the host sends each client a snapshot of **what changed** among the entities relevant to it, compared with that client's last acknowledged copy:
 
 - Each component has a version that changes when its encoded bytes do. Per client, the host remembers the versions the client has acknowledged. An entity is listed only if a component changed or one was added or removed, and then only the changed components' bytes are sent, with a mask of which components exist so removals arrive too.
+- To find what changed, the host encodes every component of every replicated entity each sync. A large component that rarely changes (a player's letters, a long collection) can skip that: register it with `version:` (`registry.component<T>(…, version: (t) => t.revision)`), a number that changes whenever its encoding would. While the same value reports the same version, the host reuses its last bytes; a component replaced by another value is always encoded again.
 - Snapshot chunks are numbered per client, and clients acknowledge them (newest plus a 32-chunk bitfield) in every input packet. A lost chunk is never acknowledged, so what it carried is sent again.
 - The owner of an entity always gets its predicted components, which reconciliation needs every snapshot.
 - At least one chunk (maybe empty) goes every sync. It carries the server tick, the input ack and the control-channel ack.
