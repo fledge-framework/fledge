@@ -4,6 +4,7 @@ import 'package:fledge_ecs/fledge_ecs.dart';
 
 import '../command_handler.dart';
 import '../dialogue_runner.dart';
+import '../line_history.dart';
 import '../variable_storage.dart';
 import '../yarn_line.dart';
 import '../yarn_project.dart';

@@ -47,6 +47,7 @@ library fledge_yarn;
 // Core data structures
 export 'src/yarn_project.dart';
 export 'src/yarn_node.dart';
+export 'src/line_history.dart';
 export 'src/yarn_line.dart';
 
 // Parser

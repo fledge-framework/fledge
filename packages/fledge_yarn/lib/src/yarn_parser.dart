@@ -1,4 +1,5 @@
 import 'yarn_line.dart';
+import 'yarn_log.dart';
 import 'yarn_node.dart';
 
 /// Parses Yarn Spinner format text into [YarnNode] objects.
@@ -16,6 +17,10 @@ class YarnParser {
   static final _nodeHeaderPattern = RegExp(r'^(\w+):\s*(.*)$');
   static final _dialoguePattern = RegExp(r'^(\w+):\s+(.+)$');
   static final _choicePattern = RegExp(r'^(\s*)->\s+(.+)$');
+  static final _groupPattern = RegExp(r'^(\s*)=>\s+(.+)$');
+
+  /// The once blocks met so far in the node being parsed: each one's
+  /// [OnceBlock.ordinal].
   static final _commandPattern = RegExp(r'<<\s*(\w+)(?:\s+(.+?))?\s*>>');
   static final _tagPattern = RegExp(r'#(\w+)');
   static final _lineIdPattern = RegExp(r'#line:(\w+)');
@@ -129,6 +134,11 @@ class YarnParser {
     final choiceMatch = _choicePattern.firstMatch(line);
     if (choiceMatch != null) {
       return _parseChoiceSet(lines, index);
+    }
+
+    // A line group's first alternative
+    if (_groupPattern.hasMatch(line)) {
+      return _parseLineGroup(lines, index);
     }
 
     // Check for command
@@ -295,6 +305,9 @@ class YarnParser {
       case 'if':
         return _parseConditional(lines, index);
 
+      case 'once':
+        return _parseOnce(lines, index, argsStr);
+
       case 'set':
       case 'declare':
         // Expression commands: the arguments are an expression, so string
@@ -316,6 +329,126 @@ class YarnParser {
           nextIndex: index + 1,
         );
     }
+  }
+
+  /// Consecutive `=>` lines at one indent, each with an optional
+  /// `<<if ...>>` and an indented body, as a [LineGroup].
+  _LineParseResult _parseLineGroup(List<String> lines, int startIndex) {
+    final items = <LineGroupItem>[];
+    final baseIndent = _getIndent(lines[startIndex]);
+    var i = startIndex;
+    while (i < lines.length) {
+      final line = lines[i];
+      final trimmed = line.trim();
+      if (trimmed == '===') break;
+      if (_skippable(trimmed)) {
+        // A blank line or a comment between alternatives keeps the group.
+        var next = i + 1;
+        while (next < lines.length && _skippable(lines[next].trim())) {
+          next++;
+        }
+        if (next < lines.length &&
+            _groupPattern.hasMatch(lines[next]) &&
+            _getIndent(lines[next]) == baseIndent) {
+          i = next;
+          continue;
+        }
+        break;
+      }
+      final match = _groupPattern.firstMatch(line);
+      if (match != null && _getIndent(line) != baseIndent) {
+        yarnLog(
+          'A "=>" line at another indent starts a new line group: '
+          '"${line.trim()}"',
+          name: 'fledge_yarn.parser',
+          level: 900,
+        );
+      }
+      if (match == null || _getIndent(line) != baseIndent) break;
+      var text = match.group(2)!;
+      String? condition;
+      final condMatch = RegExp(r'<<if\s+(.+?)>>').firstMatch(text);
+      if (condMatch != null) {
+        condition = condMatch.group(1);
+        text = text.replaceFirst(condMatch.group(0)!, '').trim();
+      }
+      i++;
+      final body = <YarnLine>[];
+      // Any deeper indent is the item's body.
+      while (i < lines.length) {
+        final bodyLine = lines[i];
+        final bodyTrimmed = bodyLine.trim();
+        if (bodyTrimmed == '===') break;
+        if (_skippable(bodyTrimmed)) {
+          i++;
+          continue;
+        }
+        if (_getIndent(bodyLine) <= baseIndent) break;
+        final result = _parseLine(lines, i);
+        if (result.line != null) body.add(result.line!);
+        i = result.nextIndex;
+      }
+      items.add(
+        LineGroupItem(
+          line: _parseDialogueLine(text),
+          condition: condition,
+          body: body,
+        ),
+      );
+    }
+    return _LineParseResult(
+      line: LineGroup(items: items),
+      nextIndex: i,
+    );
+  }
+
+  /// `<<once>>` (or `<<once if ...>>`) to `<<endonce>>`, with an optional
+  /// `<<else>>`, as a [OnceBlock].
+  _LineParseResult _parseOnce(
+    List<String> lines,
+    int startIndex,
+    String argsStr,
+  ) {
+    final ifMatch = RegExp(r'^if\s+(.+)$').firstMatch(argsStr.trim());
+    final condition = ifMatch?.group(1);
+    final body = <YarnLine>[];
+    final elseBody = <YarnLine>[];
+    var target = body;
+    var i = startIndex + 1;
+    while (i < lines.length) {
+      final trimmed = lines[i].trim();
+      if (trimmed == '===') break;
+      if (trimmed.startsWith('<<endonce>>')) {
+        i++;
+        break;
+      }
+      if (trimmed.startsWith('<<else>>') && identical(target, body)) {
+        target = elseBody;
+        i++;
+        continue;
+      }
+      if (_skippable(trimmed)) {
+        i++;
+        continue;
+      }
+      final result = _parseLine(lines, i);
+      if (result.line != null) target.add(result.line!);
+      i = result.nextIndex;
+    }
+    // Keyed by its own source, so other once blocks coming or going in the
+    // node never move it (a saved history stays right).
+    final source = [for (var k = startIndex; k < i; k++) lines[k].trim()]
+        .where((l) => l.isNotEmpty && !l.startsWith('//'))
+        .join('\n');
+    return _LineParseResult(
+      line: OnceBlock(
+        key: _stableHash(source),
+        condition: condition,
+        body: body,
+        elseBody: elseBody,
+      ),
+      nextIndex: i,
+    );
   }
 
   _LineParseResult _parseConditional(List<String> lines, int startIndex) {
@@ -526,4 +659,15 @@ class _LineParseResult {
   final int nextIndex;
 
   _LineParseResult({required this.line, required this.nextIndex});
+}
+
+/// A short, stable hash of [text] (FNV-1a, 32 bits, as hex): the same on
+/// every run and platform.
+String _stableHash(String text) {
+  var h = 0x811c9dc5;
+  for (final unit in text.codeUnits) {
+    h ^= unit;
+    h = (h * 0x01000193) & 0xffffffff;
+  }
+  return h.toRadixString(16).padLeft(8, '0');
 }

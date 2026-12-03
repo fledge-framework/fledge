@@ -190,6 +190,11 @@ class DialogueStartSystem implements System {
         project: project,
         variableStorage: storage,
         commandHandler: world.getResource<CommandHandler>(),
+        // What's been said before (line groups, `<<once>>`, `visited()`):
+        // the world's, which DialogueCorePlugin provides in memory unless
+        // the game gives its own; and the game's random, if it seeds one.
+        history: world.getResource<LineHistory>(),
+        random: world.getResource<DialogueRandom>()?.random,
       );
       state._begin(runner, request.node, request.context);
       world.eventWriter<DialogueStarted>().send(

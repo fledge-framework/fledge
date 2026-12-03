@@ -17,17 +17,27 @@
 /// quotes and support `\\`, `\'`, `\"`, `\n`, `\t`, `\r` escapes. Unknown
 /// identifiers evaluate to themselves as a string for backwards compatibility
 /// with the previous evaluator.
+///
+/// Function calls (`visited("Node")`, `dice(6)`) call [functions] by name
+/// with their evaluated arguments; an unknown function is a
+/// [FormatException].
 class ExpressionEvaluator {
   final dynamic Function(String name) _resolveVariable;
 
-  ExpressionEvaluator(this._resolveVariable);
+  /// The functions expressions may call, by name.
+  final Map<String, YarnFunction> functions;
+
+  ExpressionEvaluator(
+    this._resolveVariable, {
+    Map<String, YarnFunction>? functions,
+  }) : functions = functions ?? {};
 
   /// Evaluate [source] and return the resulting value.
   ///
   /// Throws [FormatException] on malformed input.
   dynamic evaluate(String source) {
     final tokens = _tokenize(source);
-    final parser = _Parser(tokens, _resolveVariable);
+    final parser = _Parser(tokens, _resolveVariable, functions);
     final result = parser.parseExpression();
     parser.expectEnd();
     return result;
@@ -62,7 +72,7 @@ class ExpressionEvaluator {
     final name = varToken.lexeme.substring(1);
 
     final rhsTokens = tokens.sublist(2);
-    final parser = _Parser(rhsTokens, _resolveVariable);
+    final parser = _Parser(rhsTokens, _resolveVariable, functions);
     final rhs = parser.parseExpression();
     parser.expectEnd();
 
@@ -102,6 +112,7 @@ enum _TokenType {
   ident,
   lparen,
   rparen,
+  comma,
   plus,
   minus,
   star,
@@ -238,6 +249,8 @@ _TokenType? _singleCharOp(String c) {
       return _TokenType.lparen;
     case ')':
       return _TokenType.rparen;
+    case ',':
+      return _TokenType.comma;
     case '+':
       return _TokenType.plus;
     case '-':
@@ -313,9 +326,10 @@ bool _isIdentPart(String c) => _isIdentStart(c) || _isDigit(c);
 class _Parser {
   final List<_Token> _tokens;
   final dynamic Function(String name) _resolveVariable;
+  final Map<String, YarnFunction> _functions;
   int _i = 0;
 
-  _Parser(this._tokens, this._resolveVariable);
+  _Parser(this._tokens, this._resolveVariable, this._functions);
 
   _Token _peek() => _tokens[_i];
   bool get _atEnd => _peek().type == _TokenType.end;
@@ -347,11 +361,30 @@ class _Parser {
 
   dynamic parseExpression() => _parseOr();
 
+  /// Above 0 while parsing the side of an `and` or `or` that can't change
+  /// its result: functions there aren't called (no dice rolled, nothing a
+  /// game's function does happens), and stand in as 0.
+  int _skipping = 0;
+
+  /// [parse] with functions not called.
+  dynamic _skipped(dynamic Function() parse) {
+    _skipping++;
+    try {
+      return parse();
+    } finally {
+      _skipping--;
+    }
+  }
+
   dynamic _parseOr() {
     var left = _parseAnd();
     while (_matchIdent('or')) {
-      final right = _parseAnd();
-      left = _toBool(left) || _toBool(right);
+      if (_toBool(left)) {
+        _skipped(_parseAnd);
+        left = true;
+      } else {
+        left = _toBool(_parseAnd());
+      }
     }
     return left;
   }
@@ -359,8 +392,12 @@ class _Parser {
   dynamic _parseAnd() {
     var left = _parseNot();
     while (_matchIdent('and')) {
-      final right = _parseNot();
-      left = _toBool(left) && _toBool(right);
+      if (!_toBool(left)) {
+        _skipped(_parseNot);
+        left = false;
+      } else {
+        left = _toBool(_parseNot());
+      }
     }
     return left;
   }
@@ -439,6 +476,7 @@ class _Parser {
         return _resolveVariable(tok.lexeme.substring(1));
       case _TokenType.ident:
         _i++;
+        if (_peek().type == _TokenType.lparen) return _call(tok);
         if (tok.lexeme == 'true') return true;
         if (tok.lexeme == 'false') return false;
         if (tok.lexeme == 'null') return null;
@@ -455,6 +493,36 @@ class _Parser {
         throw FormatException(
           'Unexpected token "${tok.lexeme}" at position ${tok.position}',
         );
+    }
+  }
+
+  /// A call of the function named by [name] (the open parenthesis next).
+  dynamic _call(_Token name) {
+    final function = _functions[name.lexeme];
+    if (function == null) {
+      throw FormatException(
+        'Unknown function "${name.lexeme}" at position ${name.position}',
+      );
+    }
+    _i++; // (
+    final args = <dynamic>[];
+    if (!_match(_TokenType.rparen)) {
+      do {
+        args.add(parseExpression());
+      } while (_match(_TokenType.comma));
+      if (!_match(_TokenType.rparen)) {
+        throw FormatException('Expected ")" at position ${_peek().position}');
+      }
+    }
+    if (_skipping > 0) return 0;
+    try {
+      return function(args);
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      // A function that fails makes the expression malformed (a logged
+      // false, as any other), never an error out of the dialogue.
+      throw FormatException('Function "${name.lexeme}" failed: $e');
     }
   }
 }
@@ -543,3 +611,7 @@ bool _compare(dynamic left, dynamic right, _TokenType op) {
       throw StateError('not a comparison op');
   }
 }
+
+/// A function Yarn expressions may call: its evaluated arguments in, a
+/// value out.
+typedef YarnFunction = dynamic Function(List<dynamic> args);

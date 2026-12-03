@@ -1,6 +1,7 @@
 import 'package:fledge_ecs/fledge_ecs.dart';
 
 import '../command_handler.dart';
+import '../line_history.dart';
 import '../variable_storage.dart';
 import 'declare_command.dart';
 import 'dialogue_events.dart';
@@ -64,6 +65,11 @@ class DialogueCorePlugin implements Plugin {
       return storage == null ? false : declareCommand(storage, arguments);
     });
 
+    // What's been said, for the whole session unless the game provides a
+    // LineHistory of its own (kept per save, per player).
+    if (!app.world.hasResource<LineHistory>()) {
+      app.insertResource<LineHistory>(MemoryLineHistory());
+    }
     app
       ..insertResource(DialogueState(charactersPerSecond: charactersPerSecond))
       ..addEvent<DialogueStartRequested>()

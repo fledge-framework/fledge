@@ -113,6 +113,8 @@ Shopkeeper: Welcome! You have {$gold} gold. #greeting
 | Inline expression | `{$gold}`, `{$gold - 5}`. Whole numbers print without a decimal point; `\{` is a literal brace |
 | Choice | `-> text`, with an optional `<<if cond>>` and tags. The body is indented 4 spaces (or a tab) deeper |
 | Conditional | `<<if cond>>` ... `<<elseif cond>>` ... `<<else>>` ... `<<endif>>` |
+| Line group | Consecutive `=> line` alternatives, each with an optional `<<if cond>>` and an indented body; one is said each time, the least seen first (ties at random) |
+| Once | `<<once>>` (or `<<once if cond>>`) ... `<<else>>` ... `<<endonce>>`: the body the first time, the else branch after |
 | Variables | `<<set $x = expr>>` (or Yarn Spinner's `<<set $x to expr>>`), also `+=`, `-=`, `*=`, `/=`. Strings are quoted and may contain spaces and `\"` escapes: `<<set $name = "Alex Smith">>` |
 | Jump / end | `<<jump node>>`, `<<stop>>` |
 | Custom command | `<<name arg1 arg2>>` |
@@ -126,8 +128,17 @@ and a malformed `<<set>>` changes nothing, each logging a warning (logger
 a warning on logger `dialogue`. `VariableStorage.executeSet` returns whether
 it applied.
 
-Not supported: Yarn functions (`visited()`, `dice()` and so on), `<<once>>`,
-line groups, and smart variables. Choice text isn't interpolated. An unset
+Functions: `visited("node")` (the node was started and left before: false
+inside its own first visit, as in Yarn Spinner), `visited_count("node")` and
+`dice(sides)`; `VariableStorage.registerFunction(name, fn)` adds your own,
+and the runner's built-ins never replace one you registered. An unknown
+function, or one that throws, makes the expression malformed (a condition
+counts as false). `and` and `or` stop early: a function on the side that
+can't change the result isn't called.
+
+Not supported: saliency strategies other than least-seen, smart variables,
+and `<<once>>` on a single `=>` line (it's said as text; use a `<<once>>`
+block). Choice text isn't interpolated. An unset
 variable interpolates as `null`. A choice whose condition fails is dropped from the list; if none is left the choice
 set is skipped.
 
@@ -486,6 +497,34 @@ storage.loadFromJson(json); // replaces every variable
 `initialVariables:` to seed it. To persist variables, store `toJson()` in a
 saved resource of your own (see [Save & Load](/docs/gameplay/save)); pair it
 with `<<declare>>` so a loaded game keeps its values.
+
+### Line groups and `<<once>>`
+
+```yarn
+title: Merle_Work
+---
+=> Merle: Morning, friend.
+=> Merle: Fine dust today. <<if $storm>>
+=> Merle: Spring's in the air. <<if $season == "thaw">>
+    Merle: That's the scrubbers, but I like to think it's spring.
+<<once if $first_storm>>
+    Merle: Your first storm out here. Stay close to the hab.
+<<endonce>>
+===
+```
+
+A group's lines are its `=>` lines at one indent; a line indented deeper
+under one is its body. What has been said lives in a `LineHistory`: how
+often each group line has been seen (keyed by node and the line's `#line:`
+id, else its speaker and text, so fixing a typo starts that line's count
+again), which once blocks have played (keyed by node and the block's own
+text, so adding or removing other blocks never moves one; editing a block
+makes it new), and how often each node has been visited. `DialogueCorePlugin`
+inserts a `MemoryLineHistory` resource that lasts the session unless the game
+inserts its own `LineHistory` (over its save, per player, say), and
+`DialogueStartSystem` hands it to each runner, with a `DialogueRandom`
+resource's random if the game seeds one (line groups' ties and `dice()`). A
+runner made by hand keeps its own `MemoryLineHistory` unless given one.
 
 ## Using the runner directly
 

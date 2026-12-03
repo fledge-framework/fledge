@@ -151,3 +151,83 @@ class JumpLine extends YarnLine {
   @override
   String toString() => '<<jump $targetNode>>';
 }
+
+/// A line group: one of several alternative lines is said each time the
+/// group is reached, chosen among those whose condition holds, the least
+/// often seen first (ties broken at random), so a character doesn't repeat
+/// themselves.
+///
+/// Example:
+/// ```yarn
+/// => Merle: Morning, friend.
+/// => Merle: Fine dust today. <<if $storm>>
+/// => Merle: Spring's in the air. <<if $season == "thaw">>
+///     Merle: Smell that? That's the scrubbers, but I like to think it's spring.
+/// ```
+///
+/// Each item may have an indented body, said after its line. How often a
+/// line has been seen is kept by the [LineHistory] the runner is given
+/// (keyed by the node and the line's text), so the game decides whether it
+/// lasts beyond the session.
+class LineGroup extends YarnLine {
+  /// The alternatives, in the order written.
+  final List<LineGroupItem> items;
+
+  const LineGroup({required this.items});
+
+  @override
+  String toString() => '=> (${items.length} lines)';
+}
+
+/// One alternative of a [LineGroup].
+class LineGroupItem {
+  /// The line said when this item is chosen.
+  final DialogueLine line;
+
+  /// The condition it needs to be chosen, if any.
+  final String? condition;
+
+  /// Lines said after it, when it's chosen.
+  final List<YarnLine> body;
+
+  const LineGroupItem({
+    required this.line,
+    this.condition,
+    this.body = const [],
+  });
+}
+
+/// A block said only the first time it's reached (ever, as far as the
+/// runner's [LineHistory] remembers), optionally only when a condition
+/// holds; after that its `<<else>>` branch, if any.
+///
+/// Example:
+/// ```yarn
+/// <<once if $storm>>
+///     Merle: Your first storm out here. Stay close to the hab.
+/// <<else>>
+///     Merle: Another blow.
+/// <<endonce>>
+/// ```
+class OnceBlock extends YarnLine {
+  /// Its key within the node in the [LineHistory]: a hash of its source
+  /// (condition and lines), so adding or removing other once blocks never
+  /// moves it. Editing its own text makes it a new block that plays again.
+  final String key;
+
+  /// The condition it needs, if any.
+  final String? condition;
+
+  /// Said the first time.
+  final List<YarnLine> body;
+
+  /// Said every time after (or when the condition doesn't hold).
+  final List<YarnLine> elseBody;
+
+  const OnceBlock({
+    required this.key,
+    this.condition,
+    required this.body,
+    this.elseBody = const [],
+  });
+}

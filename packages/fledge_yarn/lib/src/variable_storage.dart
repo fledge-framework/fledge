@@ -18,9 +18,29 @@ import 'yarn_log.dart';
 /// ```
 class VariableStorage {
   final Map<String, dynamic> _variables = {};
+  final Map<String, YarnFunction> _functions = {};
   late final ExpressionEvaluator _evaluator = ExpressionEvaluator(
     (name) => _variables[_normalize(name)],
+    functions: _functions,
   );
+
+  /// Makes [function] callable from expressions as `name(...)` (the
+  /// runner registers `visited`, `visited_count` and `dice`).
+  void registerFunction(String name, YarnFunction function) {
+    _functions[name] = function;
+    _builtIns.remove(name);
+  }
+
+  /// Registers one of the runner's own functions (`visited`,
+  /// `visited_count`, `dice`) unless the game registered its own [name]
+  /// ([registerFunction] wins).
+  void registerBuiltInFunction(String name, YarnFunction function) {
+    if (_functions.containsKey(name) && !_builtIns.contains(name)) return;
+    _functions[name] = function;
+    _builtIns.add(name);
+  }
+
+  final Set<String> _builtIns = {};
 
   /// All variable names in storage.
   Iterable<String> get variableNames => _variables.keys;

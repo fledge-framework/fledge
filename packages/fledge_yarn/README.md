@@ -45,6 +45,11 @@ built-in `<<declare>>` command. A plain pausing handler
 by a `DialogueHoldReleased` carrying the command's name. `DialogueBoxWidget`
 draws the current line and choices.
 
+Line groups (`=> line` alternatives, the least seen said first), `<<once>>`
+blocks and the functions `visited()`, `visited_count()` and `dice()` keep
+characters from repeating themselves; what's been said lives in a
+`LineHistory` the game can make persistent.
+
 ## Documentation
 
 See the [Fledge documentation site](https://fledge-framework.dev/docs/gameplay/dialogue) for guides, API reference, and advanced usage.

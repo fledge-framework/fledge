@@ -1,6 +1,8 @@
 import 'dart:developer' as developer;
+import 'dart:math' as math;
 
 import 'command_handler.dart';
+import 'line_history.dart';
 import 'variable_storage.dart';
 import 'yarn_line.dart';
 import 'yarn_node.dart';
@@ -148,7 +150,46 @@ class DialogueRunner {
     this.onCommand,
     this.onDialogueEnd,
     this.onNodeStart,
-  });
+    LineHistory? history,
+    math.Random? random,
+  }) : history = history ?? MemoryLineHistory(),
+       random = random ?? math.Random() {
+    // The runner's own functions, unless the game registered its own. A
+    // node counts as visited once it has been left (as Yarn Spinner has
+    // it): `visited("Merle")` is false while Merle's node runs the first
+    // time.
+    variableStorage
+      ..registerBuiltInFunction(
+        'visited',
+        (args) => args.isNotEmpty && this.history.visits('${args[0]}') > 0,
+      )
+      ..registerBuiltInFunction(
+        'visited_count',
+        (args) => args.isEmpty ? 0 : this.history.visits('${args[0]}'),
+      )
+      ..registerBuiltInFunction('dice', (args) {
+        final sides = args.isEmpty
+            ? 6
+            : (num.tryParse('${args[0]}')?.toInt() ?? 6);
+        return sides < 1 ? 1 : this.random.nextInt(sides) + 1;
+      });
+  }
+
+  /// The node started and not yet left, to count as visited when it is.
+  String? _unvisited;
+
+  /// The node being left counts as visited.
+  void _leaveNode() {
+    if (_unvisited case final node?) history.markVisit(node);
+    _unvisited = null;
+  }
+
+  /// What this runner has said before (line groups' seen counts, once
+  /// blocks, node visits): in memory unless the game gives one that lasts.
+  final LineHistory history;
+
+  /// Breaks ties between equally fresh line-group lines, and rolls `dice()`.
+  final math.Random random;
 
   /// Start dialogue at a specific node.
   ///
@@ -165,6 +206,8 @@ class DialogueRunner {
     _currentLine = null;
     _currentChoices = null;
     _nodeHistory.add(nodeTitle);
+    _leaveNode();
+    _unvisited = nodeTitle;
 
     onNodeStart?.call(nodeTitle);
 
@@ -228,6 +271,7 @@ class DialogueRunner {
   /// Stop the current dialogue. Calls [onDialogueEnd] once (also for a
   /// `<<stop>>` in the script).
   void stop() {
+    _leaveNode();
     _state = DialogueRunnerState.ended;
     _pausedCommand = null;
     _currentNode = null;
@@ -289,6 +333,14 @@ class DialogueRunner {
           _processConditional(line);
           break;
 
+        case LineGroup():
+          _processLineGroup(line);
+          break;
+
+        case OnceBlock():
+          _processOnce(line);
+          break;
+
         case JumpLine():
           if (!startNode(line.targetNode)) {
             // Jump target not found. The pre-Batch-8 behaviour was
@@ -305,6 +357,7 @@ class DialogueRunner {
             );
             _lineIndex = _lineQueue.length; // stop the outer loop
             _currentLine = null;
+            _leaveNode();
             _state = DialogueRunnerState.ended;
             onDialogueEnd?.call();
           }
@@ -313,6 +366,7 @@ class DialogueRunner {
     }
 
     // Reached end of node
+    _leaveNode();
     _state = DialogueRunnerState.ended;
     onDialogueEnd?.call();
   }
@@ -390,6 +444,58 @@ class DialogueRunner {
         }
         // Fall back to the regular handler.
         commandHandler?.execute(command, args);
+    }
+  }
+
+  /// Puts [lines] in place of the statement at the current index.
+  void _splice(List<YarnLine> lines) {
+    final remaining = _lineQueue.sublist(_lineIndex + 1);
+    _lineQueue = [..._lineQueue.sublist(0, _lineIndex), ...lines, ...remaining];
+  }
+
+  /// One of [group]'s lines whose condition holds: the least seen, ties at
+  /// random. None holds: nothing is said.
+  void _processLineGroup(LineGroup group) {
+    final node = _currentNode?.title ?? '';
+    final open = [
+      for (final item in group.items)
+        if (item.condition == null ||
+            variableStorage.evaluateCondition(item.condition!))
+          item,
+    ];
+    if (open.isEmpty) {
+      _lineIndex++;
+      return;
+    }
+    // Its `#line:` id if it has one, else who says it and what.
+    String keyOf(LineGroupItem item) =>
+        '$node#${item.line.lineId ?? '${item.line.character ?? ''}: ${item.line.text}'}';
+    final fewest = open
+        .map((item) => history.seen(keyOf(item)))
+        .reduce(math.min);
+    final freshest = [
+      for (final item in open)
+        if (history.seen(keyOf(item)) == fewest) item,
+    ];
+    final chosen = freshest[random.nextInt(freshest.length)];
+    history.markSeen(keyOf(chosen));
+    _splice([chosen.line, ...chosen.body]);
+  }
+
+  /// [block]'s body the first time (its condition holding), else its else
+  /// branch.
+  void _processOnce(OnceBlock block) {
+    final key = '${_currentNode?.title ?? ''}#once#${block.key}';
+    final first =
+        !history.onceDone(key) &&
+        (block.condition == null ||
+            variableStorage.evaluateCondition(block.condition!));
+    if (first) history.markOnce(key);
+    final branch = first ? block.body : block.elseBody;
+    if (branch.isEmpty) {
+      _lineIndex++;
+    } else {
+      _splice(branch);
     }
   }
 
