@@ -8,7 +8,7 @@ Runtime observability for [Fledge](https://fledge-framework.dev) — FPS / entit
 
 ```yaml
 dependencies:
-  fledge_debug: ^0.7.2
+  fledge_debug: ^0.8.0
 ```
 
 ## Quick Start

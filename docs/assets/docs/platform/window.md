@@ -9,7 +9,7 @@ monitor it's on. It also reports what the user and the OS do to the window
 
 ```yaml
 dependencies:
-  fledge_window: ^0.7.2
+  fledge_window: ^0.8.0
 ```
 
 - **Flutter 3.50+** (Dart 3.14+).

@@ -12,7 +12,7 @@ timestep, which are covered in [Time & Fixed Timestep](/docs/scheduling/time).
 
 ```yaml
 dependencies:
-  fledge_calendar: ^0.7.2
+  fledge_calendar: ^0.8.0
 ```
 
 - **Pure Dart** (Dart `^3.11`), no Flutter dependency; runs on every

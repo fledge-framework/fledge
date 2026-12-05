@@ -8,7 +8,7 @@ Easing curves and value tweens for [Fledge](https://fledge-framework.dev) games.
 
 ```yaml
 dependencies:
-  fledge_tween: ^0.7.2
+  fledge_tween: ^0.8.0
 ```
 
 ## Quick Start

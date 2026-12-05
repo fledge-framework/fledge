@@ -8,7 +8,7 @@
 
 ```yaml
 dependencies:
-  fledge_yarn: ^0.7.2
+  fledge_yarn: ^0.8.0
 ```
 
 ## Quick Start

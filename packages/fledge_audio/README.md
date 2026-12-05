@@ -8,7 +8,7 @@ Full-featured audio plugin for [Fledge](https://fledge-framework.dev) games — 
 
 ```yaml
 dependencies:
-  fledge_audio: ^0.7.2
+  fledge_audio: ^0.8.0
 ```
 
 ## Requirements

@@ -11,7 +11,7 @@ Add it only if you import `package:fledge_ecs_annotations` yourself.
 
 ```yaml
 dependencies:
-  fledge_ecs_annotations: ^0.7.2
+  fledge_ecs_annotations: ^0.8.0
 ```
 
 ## Annotations
