@@ -128,7 +128,13 @@ melos:
 
     build_runner:
       description: Run build_runner in packages that need it
-      run: melos exec -- dart run build_runner build
+      # `-c 1` for the same shared-`.dart_tool` reason as `test:dart`: each
+      # `dart run build_runner` rebuilds the cached runner
+      # (`.dart_tool/dartdev/bin/build_runner/bin/build_runner.dart.snapshot`),
+      # and a parallel run that reads it half-written crashes the compiler
+      # (seen on Windows CI as "Exhausted heap space ...
+      # build_runner.dart.snapshot").
+      run: melos exec -c 1 -- dart run build_runner build
       packageFilters:
         dependsOn: build_runner
 
