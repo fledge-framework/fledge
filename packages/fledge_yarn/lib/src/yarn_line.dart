@@ -81,6 +81,10 @@ class Choice {
   /// comment for the tag grammar and worked examples.
   final List<String> tags;
 
+  /// Optional line ID for localization (`#line:<id>`), as on
+  /// [DialogueLine.lineId].
+  final String? lineId;
+
   /// Whether this choice is currently available (condition passed).
   bool isAvailable;
 
@@ -89,6 +93,7 @@ class Choice {
     this.condition,
     this.body = const [],
     this.tags = const [],
+    this.lineId,
     this.isAvailable = true,
   });
 

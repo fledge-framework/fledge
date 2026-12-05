@@ -472,6 +472,7 @@ void _syncFromRunner(World world, DialogueState state, {bool skipped = false}) {
             text: choice.text,
             tags: List.unmodifiable(choice.tags),
             isAvailable: choice.isAvailable,
+            lineId: choice.lineId,
           ),
       ];
       state._showChoices(choices);

@@ -230,6 +230,15 @@ class YarnParser {
           text = text.replaceFirst(condMatch.group(0)!, '').trim();
         }
 
+        // The line ID first, so `#line:abc` isn't read as a `line` tag
+        // with ":abc" left in the text.
+        String? lineId;
+        final lineIdMatch = _lineIdPattern.firstMatch(text);
+        if (lineIdMatch != null) {
+          lineId = lineIdMatch.group(1);
+          text = text.replaceFirst(lineIdMatch.group(0)!, '').trim();
+        }
+
         // Extract tags
         final tags = <String>[];
         for (final match in _tagPattern.allMatches(text)) {
@@ -267,7 +276,13 @@ class YarnParser {
         }
 
         choices.add(
-          Choice(text: text, condition: condition, body: body, tags: tags),
+          Choice(
+            text: text,
+            condition: condition,
+            body: body,
+            tags: tags,
+            lineId: lineId,
+          ),
         );
       } else {
         break;

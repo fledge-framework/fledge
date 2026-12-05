@@ -111,7 +111,7 @@ Shopkeeper: Welcome! You have {$gold} gold. #greeting
 | Line | `Character: text`, or plain `text` for narration |
 | Line tags | `#tag` (letters, digits, underscore; `#a:b` is the tag `a`). `#line:id` sets `lineId` |
 | Inline expression | `{$gold}`, `{$gold - 5}`. Whole numbers print without a decimal point; `\{` is a literal brace |
-| Choice | `-> text`, with an optional `<<if cond>>` and tags. The body is indented 4 spaces (or a tab) deeper |
+| Choice | `-> text`, with an optional `<<if cond>>`, tags and a `#line:id` (`Choice.lineId`). The body is indented 4 spaces (or a tab) deeper |
 | Conditional | `<<if cond>>` ... `<<elseif cond>>` ... `<<else>>` ... `<<endif>>` |
 | Line group | Consecutive `=> line` alternatives, each with an optional `<<if cond>>` and an indented body; one is said each time, the least seen first (ties at random) |
 | Once | `<<once>>` (or `<<once if cond>>`) ... `<<else>>` ... `<<endonce>>`: the body the first time, the else branch after |
@@ -221,7 +221,7 @@ systems change it; everything else reads it.
 | `context` | The start request's `context` |
 | `currentLine` | The line on screen; while a choice is up, the line that led to it (null if the node opened with the choice) |
 | `visibleText`, `visibleCharacterCount`, `typewriterProgress`, `isLineComplete` | Typewriter progress of `currentLine` |
-| `isWaitingForChoice`, `choices`, `cursorIndex` | The pending choice: a list of `DialogueChoice` (`text`, `tags`, `hasTag()`) and the highlighted index |
+| `isWaitingForChoice`, `choices`, `cursorIndex` | The pending choice: a list of `DialogueChoice` (`text`, `tags`, `lineId`, `hasTag()`) and the highlighted index |
 | `timeoutChoiceIndex` | The pending choice tagged `#timeout`, or null |
 | `choicesFollow` | The line on screen leads straight into a choice (the next statement is a set of options, at least one available) |
 | `isHeld`, `holdTokens` | Whether a holding command is holding the dialogue, and its tokens |

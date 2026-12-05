@@ -36,10 +36,14 @@ class DialogueChoice {
   /// options, so every listed choice is currently available.
   final bool isAvailable;
 
+  /// Its line ID for localization (`#line:<id>`), if it has one.
+  final String? lineId;
+
   const DialogueChoice({
     required this.text,
     this.tags = const [],
     this.isAvailable = true,
+    this.lineId,
   });
 
   /// Whether the option carries [tag] (with or without the leading `#`).
