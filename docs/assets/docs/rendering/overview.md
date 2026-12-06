@@ -52,6 +52,7 @@ frame; only its resources do.
 |---|---|
 | `Extractors` | The registry extractors are added to. |
 | `RenderWorld` | The per-frame render data. |
+| `RenderViewers` | Counts the `FledgeRenderView`s on screen (see below). |
 | `ViewPasses` | Extra world-space drawing around the sprites (lighting uses it). See [View passes](/docs/rendering/sprites-animation#view-passes). |
 | `RenderBackendResource` | Which backend was chosen. |
 | `Assets<Texture>` | The texture store sprites are resolved against. |
@@ -62,6 +63,21 @@ frame; only its resources do.
 It does **not** register an extractor or any per-frame system. Nothing is
 drawn until you register at least `SpriteExtractor` and run
 `TransformPropagateSystem`.
+
+### Skipping extraction when nothing draws
+
+Extraction runs every frame by default, whether or not anything paints the
+render world. An app that also runs headless (tests, tools, a dedicated
+server) can skip it while no view is on screen:
+
+```dart fragment
+app.addPlugin(RenderPlugin(extractOnlyWhenViewed: true));
+```
+
+Every mounted `FledgeRenderView` counts itself in the `RenderViewers`
+resource, and `RenderExtractionSystem` skips frames while the count is zero.
+The render world keeps the last frame it was built for. Leave it off if your
+code reads the `RenderWorld` without a view, as some tests do.
 
 ## Minimum wiring
 

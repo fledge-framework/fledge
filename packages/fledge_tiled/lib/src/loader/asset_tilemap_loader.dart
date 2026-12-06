@@ -83,6 +83,17 @@ class AssetTilemapLoader implements TilemapLoader {
 
   AssetTilemapLoader({this.assetPrefix = '', required this.loadStringContent});
 
+  /// An image collection's tile textures as the texture loader resolved
+  /// them, per texture loader, then per tileset (its shared data) and
+  /// folder. Maps loaded through this loader that share a tileset ask the
+  /// texture loader for its images once, not once per map: a props tileset
+  /// of a thousand images used by fifty maps was fifty thousand awaited
+  /// calls a boot. Kept per loader instance (handles belong to whoever
+  /// registered them) and keyed by the texture loader's identity, so pass
+  /// the same function to every load that should share them.
+  final Expando<Map<_TilesetData, Map<String, Map<int, TextureHandle>>>>
+  _tileImagesByLoader = Expando('tile images');
+
   @override
   Future<LoadedTilemap> load(String path, TextureLoader textureLoader) async {
     final fullPath = '$assetPrefix$path';
@@ -235,14 +246,20 @@ class AssetTilemapLoader implements TilemapLoader {
     final data = content != null
         ? (_tilesetDataByContent[content] ??= _readTiles(tileset))
         : (_tilesetDataByTileset[tileset] ??= _readTiles(tileset));
-    final tileImages = <int, TextureHandle>{};
-    for (final MapEntry(key: localId, value: (path, w, h))
-        in data.tileImagePaths.entries) {
-      tileImages[localId] = await textureLoader(
-        _resolvePath(tilesetDir, path),
-        w,
-        h,
-      );
+    final byDir = (_tileImagesByLoader[textureLoader] ??= Map.identity())
+        .putIfAbsent(data, () => {});
+    var tileImages = byDir[tilesetDir];
+    if (tileImages == null) {
+      final resolved = <int, TextureHandle>{};
+      for (final MapEntry(key: localId, value: (path, w, h))
+          in data.tileImagePaths.entries) {
+        resolved[localId] = await textureLoader(
+          _resolvePath(tilesetDir, path),
+          w,
+          h,
+        );
+      }
+      tileImages = byDir[tilesetDir] = Map.unmodifiable(resolved);
     }
 
     return LoadedTileset(

@@ -9,13 +9,15 @@ import 'package:flutter/widgets.dart'
         Listenable,
         SizedBox,
         Size,
-        StatelessWidget,
+        State,
+        StatefulWidget,
         View,
         Widget;
 
 import '../backend/canvas_render_context.dart' show CanvasSpriteDrawer;
 import '../render/camera_view.dart'
     show activeCameraVisibleWorldRect, paintActiveCameraView;
+import '../render/plugin/render_plugin.dart' show RenderViewers;
 import '../render/world/render_world.dart' show RenderWorld;
 import '../sprite/extracted_sprite.dart' show ExtractedSprite;
 import '../sprite/sprite.dart' show TextureHandle;
@@ -42,7 +44,11 @@ import 'view_pass.dart' show ViewPasses;
 /// whenever [repaint] notifies: give it a listenable the game loop ticks
 /// once a frame (e.g. a `ValueNotifier<int>` bumped after `App.tick`) and
 /// the world is repainted every frame without rebuilding any widget.
-class FledgeRenderView extends StatelessWidget {
+///
+/// While mounted, the view counts itself in [RenderViewers], so an app built
+/// with `RenderPlugin(extractOnlyWhenViewed: true)` extracts only while some
+/// view is drawing.
+class FledgeRenderView extends StatefulWidget {
   /// The Fledge app whose render world will be painted.
   final App app;
 
@@ -62,7 +68,45 @@ class FledgeRenderView extends StatelessWidget {
   });
 
   @override
+  State<FledgeRenderView> createState() => _FledgeRenderViewState();
+}
+
+class _FledgeRenderViewState extends State<FledgeRenderView> {
+  RenderViewers? _viewers;
+
+  void _attach() {
+    _viewers = widget.app.world.getResource<RenderViewers>()?..attach();
+  }
+
+  void _detach() {
+    _viewers?.detach();
+    _viewers = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  @override
+  void didUpdateWidget(FledgeRenderView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.app != widget.app) {
+      _detach();
+      _attach();
+    }
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final app = widget.app;
     // `SizedBox.expand` forces the CustomPaint to occupy its
     // parent's constraints. Without it, a childless `CustomPaint`
     // collapses to `Size.zero` and the painter is called with an
@@ -71,9 +115,9 @@ class FledgeRenderView extends StatelessWidget {
       child: CustomPaint(
         painter: _FledgeRenderPainter(
           app: app,
-          backgroundColor: backgroundColor,
+          backgroundColor: widget.backgroundColor,
           devicePixelRatio: View.maybeOf(context)?.devicePixelRatio ?? 1,
-          repaint: repaint,
+          repaint: widget.repaint,
         ),
       ),
     );

@@ -62,6 +62,10 @@ Also add `AnimateSystemWithResource` (and an `AnimationTime` resource you update
 FledgeRenderView(app: app, repaint: frameNotifier)
 ```
 
+### Headless apps
+
+Extraction runs every frame by default. If your app also runs without a screen (tests, tools, a server), `RenderPlugin(extractOnlyWhenViewed: true)` skips it while no `FledgeRenderView` is mounted: each view counts itself in the `RenderViewers` resource. In one game's headless tests this cut a tick from about 9 ms to under 1 ms.
+
 ## Transforms
 
 `Transform2D` holds a local `translation`, `rotation`, `scale` and `skew` (a horizontal shear: a point moves `skew` × its scaled y along x, before rotation), applied scale, skew, rotate, translate. A drop shadow lying on the ground is the sprite's silhouette flipped about its base (`Sprite.flipY`), squashed and skewed:

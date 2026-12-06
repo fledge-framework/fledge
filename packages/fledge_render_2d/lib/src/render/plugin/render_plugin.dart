@@ -6,10 +6,43 @@ import '../../backend/gpu_render_context.dart' show GpuSpriteDrawer;
 import '../../sprite/sprite_render_node.dart' show SpriteDrawer;
 import '../../sprite/texture.dart' show Texture;
 import '../../transitions/transition_state.dart' show TransitionCompleted;
+import '../../widget/fledge_render_view.dart' show FledgeRenderView;
 import '../../widget/view_pass.dart' show ViewPasses;
 import '../context/render_context.dart';
 import '../extract/extract.dart';
 import '../world/render_world.dart';
+
+/// Who is drawing the render world, and whether extraction waits for them.
+///
+/// Every [FledgeRenderView] on screen counts itself in while it is mounted
+/// ([attach]/[detach]). With [onlyWhenViewed] (set by
+/// `RenderPlugin(extractOnlyWhenViewed: true)`), [RenderExtractionSystem]
+/// skips frames while [count] is zero, so a headless app (tests, tools, a
+/// dedicated server) pays nothing for extraction. The render world then
+/// keeps the last frame it was built for.
+class RenderViewers {
+  /// Creates the resource; see [onlyWhenViewed].
+  RenderViewers({this.onlyWhenViewed = false});
+
+  /// Whether extraction runs only while a view is attached.
+  final bool onlyWhenViewed;
+
+  int _count = 0;
+
+  /// How many views are drawing the render world.
+  int get count => _count;
+
+  /// Whether extraction should run this frame.
+  bool get wanted => !onlyWhenViewed || _count > 0;
+
+  /// A view starts drawing the render world.
+  void attach() => _count++;
+
+  /// A view stops drawing the render world.
+  void detach() {
+    if (_count > 0) _count--;
+  }
+}
 
 /// System that extracts render data from the main world to the render world.
 ///
@@ -17,7 +50,9 @@ import '../world/render_world.dart';
 /// `first → preUpdate → update → postUpdate → last` chain and before
 /// any [Schedules.render] systems. Clears the render world and runs
 /// all registered extractors. Render systems then run in
-/// [Schedules.render] against the freshly built render world.
+/// [Schedules.render] against the freshly built render world. Skips the
+/// frame when [RenderViewers.wanted] is false (no view attached and the
+/// plugin set to extract only when viewed).
 class RenderExtractionSystem implements System {
   /// Name used in [SystemMeta] and for `before:`/`after:`.
   static const String systemName = 'renderExtraction';
@@ -41,6 +76,7 @@ class RenderExtractionSystem implements System {
     final renderWorld = world.getResource<RenderWorld>();
 
     if (extractors == null || renderWorld == null) return;
+    if (world.getResource<RenderViewers>()?.wanted == false) return;
 
     // Clear previous frame's render data
     renderWorld.clear();
@@ -90,8 +126,18 @@ class RenderPlugin implements Plugin {
   /// [RenderBackend.gpu].
   final RenderBackend backend;
 
+  /// Whether extraction runs only while a [FledgeRenderView] is attached
+  /// ([RenderViewers]). Off by default: the render world is rebuilt every
+  /// frame, as code that reads it without a view expects. Turn it on in an
+  /// app that also runs headless (tests, tools, servers) to skip the work
+  /// when nothing draws.
+  final bool extractOnlyWhenViewed;
+
   /// Creates a render plugin.
-  RenderPlugin({this.backend = RenderBackend.canvas});
+  RenderPlugin({
+    this.backend = RenderBackend.canvas,
+    this.extractOnlyWhenViewed = false,
+  });
 
   @override
   void build(App app) {
@@ -101,6 +147,7 @@ class RenderPlugin implements Plugin {
     app.insertResource(Extractors());
     app.insertResource(ViewPasses());
     app.insertResource(RenderWorld());
+    app.insertResource(RenderViewers(onlyWhenViewed: extractOnlyWhenViewed));
     app.insertResource(RenderBackendResource(backend));
 
     // Assets store for textures — the Canvas backend resolves each
@@ -135,6 +182,7 @@ class RenderPlugin implements Plugin {
   void cleanup() {
     _app?.world.removeResource<Extractors>();
     _app?.world.removeResource<RenderWorld>();
+    _app?.world.removeResource<RenderViewers>();
     _app?.world.removeResource<RenderBackendResource>();
     _app?.world.removeResource<SpriteDrawer>();
     _app?.world.removeResource<Assets<Texture>>();
