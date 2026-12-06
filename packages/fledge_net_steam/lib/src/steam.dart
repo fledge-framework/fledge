@@ -106,6 +106,14 @@ abstract interface class SteamMatchmaking {
   Stream<int> get lobbyJoinRequests;
 }
 
+/// Who is on this user's Steam friends list. [Steam] is the real one; tests
+/// use a fake.
+abstract interface class SteamFriends {
+  /// Whether [steamId] is on this user's friends list: an accepted friend,
+  /// not a pending request, a blocked user or someone merely in a lobby.
+  bool isFriend(int steamId);
+}
+
 /// Initialising Steam failed: Steam isn't running, the app id is unknown,
 /// or the library is missing or too old.
 class SteamException implements Exception {
@@ -129,7 +137,7 @@ class SteamException implements Exception {
 /// Needs the Steam client running and logged in, and the `steam_api`
 /// library from the Steamworks SDK (`redistributable_bin/`) next to the
 /// executable or at [Steam.init]'s `libraryPath`. Call [shutdown] on exit.
-class Steam implements SteamNetworking, SteamMatchmaking {
+class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
   Steam._(this._api, Duration pumpInterval) {
     _api.manualDispatchInit();
     _pipe = _api.getPipe();
@@ -244,6 +252,11 @@ class Steam implements SteamNetworking, SteamMatchmaking {
 
   @override
   late final int localSteamId;
+
+  @override
+  bool isFriend(int steamId) =>
+      !_shutDown &&
+      _api.friendsHasFriend(_friends, steamId, friendFlagImmediate);
 
   /// This user's Steam display name.
   String get personaName => _api.friendsGetPersonaName(_friends).toDartString();

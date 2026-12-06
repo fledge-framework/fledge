@@ -37,7 +37,7 @@ class FakeLobby {
   final Map<String, String> data = {};
 }
 
-class FakeSteam implements SteamNetworking, SteamMatchmaking {
+class FakeSteam implements SteamNetworking, SteamMatchmaking, SteamFriends {
   FakeSteam._(this._network, this.localSteamId);
 
   final FakeSteamNetwork _network;
@@ -90,6 +90,14 @@ class FakeSteam implements SteamNetworking, SteamMatchmaking {
       _inbox.add(SteamDatagram(steamId, data));
     }
   }
+
+  // Friends --------------------------------------------------------------------
+
+  /// SteamID64s on this user's friends list.
+  final friends = <int>{};
+
+  @override
+  bool isFriend(int steamId) => friends.contains(steamId);
 
   // Matchmaking ----------------------------------------------------------------
 
