@@ -24,7 +24,7 @@ import 'transport.dart';
 /// over [SteamTransport], and who may join is still the host's handshake's
 /// decision (password, identity verifier).
 class SteamCoop {
-  SteamCoop(this.lobbies, this.networking, {this.version});
+  SteamCoop(this.lobbies, this.networking, {this.version, this.friends});
 
   /// Lobbies, invites and rich presence (the [Steam] object).
   final SteamMatchmaking lobbies;
@@ -40,6 +40,13 @@ class SteamCoop {
 
   /// [lastError] when a lobby's [versionKey] isn't this build's [version].
   static const versionMismatch = 'Version mismatch';
+
+  /// The host's friends list (the same [Steam] object). Set, a hosted
+  /// session only takes joiners [mayJoin] allows: the host's friends and
+  /// the players who came in through the lobby (an invite or "Join Game").
+  /// Null: [SteamTransport]'s default, which takes sessions from anyone
+  /// and leaves the decision to the host's handshake.
+  final SteamFriends? friends;
 
   /// This build, as the game names it (its version string). Set, a hosted
   /// lobby carries it under [versionKey], and [join] turns away a lobby
@@ -66,9 +73,35 @@ class SteamCoop {
   /// arguments when it isn't running).
   static String connectString(int lobby) => '+connect_lobby $lobby';
 
+  /// Whether [steamId] may start a session with this host: it is this user,
+  /// is on the host's friends list ([friends]), or is a member of the
+  /// lobby being hosted, which is how someone who accepted an invite or
+  /// picked "Join Game" arrives (they enter the lobby before they connect).
+  /// Anyone else is refused, however they learned the host's SteamID: their
+  /// datagrams are never delivered.
+  ///
+  /// Always false without [friends], so a [SteamCoop] that was not given
+  /// the friends list does not filter (see [host]).
+  ///
+  /// Decided when asked, so a player who left the lobby, or was unfriended,
+  /// can't start a new session; one already connected stays until they
+  /// leave.
+  bool mayJoin(int steamId) {
+    final friends = this.friends;
+    if (friends == null) return false;
+    if (steamId == lobbies.localSteamId) return true;
+    if (friends.isFriend(steamId)) return true;
+    final lobby = _lobby;
+    return lobby != null && lobbies.lobbyMembers(lobby).contains(steamId);
+  }
+
   /// Opens a lobby of [type] for up to [maxPlayers], starts hosting
   /// [session] over Steam (or [transport]), and advertises it so friends
   /// can "Join Game". Returns the lobby id.
+  ///
+  /// Given [friends], the default transport refuses sessions from anyone
+  /// [mayJoin] doesn't allow. A [transport] passed in is used as is, with
+  /// its own `acceptSession`.
   Future<int> host(
     NetworkSession session, {
     LobbyType type = LobbyType.friendsOnly,
@@ -82,7 +115,14 @@ class SteamCoop {
       lobbies.setLobbyData(id, versionKey, version);
     }
     try {
-      await session.host(transport: transport ?? SteamTransport(networking));
+      await session.host(
+        transport:
+            transport ??
+            SteamTransport(
+              networking,
+              acceptSession: friends == null ? null : mayJoin,
+            ),
+      );
     } catch (_) {
       leave();
       rethrow;

@@ -106,6 +106,7 @@ Addresses are Steam users: `NetAddress('steam:<SteamID64>', 0)`. `steamAddress(s
 
 - **Datagrams are sent unreliable and unbuffered** (no Nagle delay). `fledge_net` does its own acks, ordering and fragmentation, so a session behaves the same over Steam as over UDP. A send Steam refuses counts in `transport.stats.packetsLost`.
 - **Sessions**: Steam asks before delivering datagrams from someone new. By default every session is accepted, and the host's handshake (password, identity verifier) decides who actually joins. To turn strangers away before the handshake, filter with `acceptSession`, for example `(id) => steam.lobbyMembers(lobby).contains(id)`.
+- **Only friends and invitees**: give `SteamCoop` the friends list (`SteamCoop(steam, steam, friends: steam)`) and `coop.host` refuses sessions from anyone `coop.mayJoin` doesn't allow: this user, people on the host's Steam friends list (`Steam.isFriend`), and members of the hosted lobby, which is where anyone who accepted an invite or picked "Join Game" arrives (they enter the lobby before they connect). A stranger who only knows the host's SteamID gets no answer and their join times out. It is decided when the session starts: someone unfriended or removed from the lobby afterwards stays connected until they leave, but can't start a new session. A `transport` passed to `host` is used as is, with its own `acceptSession`.
 - Closing the transport ends the sessions it opened but leaves Steam initialised, because other transports or features may share the `Steam` object.
 
 ### Steam identities

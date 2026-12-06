@@ -62,6 +62,10 @@ int get lobbyCreatedIdOffset => Platform.isWindows ? 8 : 4;
 /// reliability, so every datagram goes unreliable, sent at once.
 const sendUnreliableNoNagle = 1;
 
+/// `k_EFriendFlagImmediate`: the user's friends list (not blocked users,
+/// pending invites or clan members), the flag `HasFriend` takes.
+const friendFlagImmediate = 4;
+
 /// `k_nSteamNetworkingSend_AutoRestartBrokenSession`.
 const sendAutoRestartBrokenSession = 32;
 
@@ -262,6 +266,11 @@ class SteamBindings {
             Void Function(Pointer<Void>, Uint64),
             void Function(Pointer<Void>, int)
           >('SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog'),
+      friendsHasFriend = library
+          .lookupFunction<
+            Bool Function(Pointer<Void>, Uint64, Int32),
+            bool Function(Pointer<Void>, int, int)
+          >('SteamAPI_ISteamFriends_HasFriend'),
       friendsSetRichPresence = library
           .lookupFunction<
             Bool Function(Pointer<Void>, Pointer<Utf8>, Pointer<Utf8>),
@@ -344,6 +353,8 @@ class SteamBindings {
   matchmakingGetLobbyMemberByIndex;
   final void Function(Pointer<Void> friends, int lobby)
   friendsActivateInviteDialog;
+  final bool Function(Pointer<Void> friends, int steamId, int flags)
+  friendsHasFriend;
   final bool Function(
     Pointer<Void> friends,
     Pointer<Utf8> key,
