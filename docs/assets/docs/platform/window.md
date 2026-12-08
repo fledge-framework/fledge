@@ -49,6 +49,8 @@ window.
 
 On macOS, `borderless` uses the system's own fullscreen (the window gets its own Space, and the menu bar slides in when the pointer reaches the top). macOS keeps every ordinary window below the menu bar and clear of the Dock, so a frameless window the size of the display would leave both showing. macOS has no exclusive fullscreen either, so there `borderless` and `fullscreen` look the same.
 
+On Linux, `borderless` also uses the window system's own fullscreen. A frameless window the size of the display would not cover the panel or dock: the window manager keeps ordinary windows clear of panels, and Wayland ignores a client's window position. Native fullscreen covers panels on both X11 and Wayland.
+
 `WindowPlugin` has a constructor per mode:
 
 ```dart

@@ -250,6 +250,72 @@ void main() {
     );
   });
 
+  group('on Linux', () {
+    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('borderless goes native fullscreen, over the panel', () async {
+      final system = WindowEventSystem();
+      world.setWindowMode(WindowMode.borderless);
+      nextFrame();
+
+      system.run(world);
+      await pumpEventQueue();
+      system.run(world);
+
+      expect(state.mode, WindowMode.borderless);
+      expect(state.size, const Size(1920, 1080));
+      expect(
+        calls,
+        containsAllInOrder(['setAsFrameless', 'show', 'setFullScreen']),
+      );
+      // Bounds on a window the panel keeps clear of is what left it showing.
+      expect(calls, isNot(contains('setBounds')));
+    });
+
+    test('windowed leaves fullscreen, then restores the title bar', () async {
+      final system = WindowEventSystem();
+      world.setWindowMode(WindowMode.borderless);
+      nextFrame();
+      system.run(world);
+      await pumpEventQueue();
+      system.run(world);
+      calls.clear();
+
+      world.setWindowMode(WindowMode.windowed);
+      nextFrame();
+      system.run(world);
+      await pumpEventQueue();
+      system.run(world);
+
+      expect(state.mode, WindowMode.windowed);
+      expect(
+        calls,
+        containsAllInOrder([
+          'setFullScreen',
+          'isFullScreen',
+          'setTitleBarStyle',
+          'setBounds',
+        ]),
+      );
+    });
+  });
+
+  test('borderless stays a frameless window on Windows', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final system = WindowEventSystem();
+    world.setWindowMode(WindowMode.borderless);
+    nextFrame();
+
+    system.run(world);
+    await pumpEventQueue();
+    system.run(world);
+
+    expect(calls, containsAllInOrder(['setAsFrameless', 'setBounds']));
+    expect(calls, isNot(contains('show')));
+  });
+
   test('WindowInitSystem returns synchronously after its first run', () async {
     world.insertResource(WindowOsEvents());
     final System system = WindowInitSystem(const WindowConfig());
