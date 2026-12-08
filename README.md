@@ -73,7 +73,7 @@ Add Fledge to your project:
 
 ```yaml
 dependencies:
-  fledge_ecs: ^0.8.0
+  fledge_ecs: ^0.8.1
 ```
 
 Create your first ECS app:

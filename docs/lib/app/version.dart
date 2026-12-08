@@ -1,2 +1,2 @@
 /// The Fledge release the docs describe. scripts/release.dart updates it.
-const kFledgeVersion = '0.8.0';
+const kFledgeVersion = '0.8.1';

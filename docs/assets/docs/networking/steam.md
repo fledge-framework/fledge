@@ -6,8 +6,8 @@
 
 ```yaml
 dependencies:
-  fledge_net: ^0.8.0
-  fledge_net_steam: ^0.8.0
+  fledge_net: ^0.8.1
+  fledge_net_steam: ^0.8.1
 ```
 
 - **Desktop only**: Windows, Linux and macOS. The package calls the Steamworks API through `dart:ffi`, so it doesn't work on the web (or mobile).

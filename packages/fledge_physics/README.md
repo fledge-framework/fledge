@@ -8,7 +8,7 @@ Physics and collision handling for [Fledge](https://fledge-framework.dev) games 
 
 ```yaml
 dependencies:
-  fledge_physics: ^0.8.0
+  fledge_physics: ^0.8.1
 ```
 
 ## Quick Start

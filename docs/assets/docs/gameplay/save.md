@@ -9,7 +9,7 @@ with format versioning and migrations for when your save layout changes.
 
 ```yaml
 dependencies:
-  fledge_save: ^0.8.0
+  fledge_save: ^0.8.1
 ```
 
 - **Flutter 3.50+** (Dart `^3.14`). Saves go to the platform documents

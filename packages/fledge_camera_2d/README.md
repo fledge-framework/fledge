@@ -8,7 +8,7 @@
 
 ```yaml
 dependencies:
-  fledge_camera_2d: ^0.8.0
+  fledge_camera_2d: ^0.8.1
 ```
 
 ## Quick Start

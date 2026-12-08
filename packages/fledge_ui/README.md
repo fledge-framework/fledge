@@ -8,7 +8,7 @@ Retained-mode game HUD/UI and generic placement mode for [Fledge](https://fledge
 
 ```yaml
 dependencies:
-  fledge_ui: ^0.8.0
+  fledge_ui: ^0.8.1
 ```
 
 ## Quick Start
