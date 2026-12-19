@@ -150,8 +150,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.11.0
-  fledge_ecs: ^0.8.1
-  fledge_input: ^0.8.1
+  fledge_ecs: ^0.8.2
+  fledge_input: ^0.8.2
 ```
 
 ```bash

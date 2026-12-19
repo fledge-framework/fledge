@@ -8,7 +8,7 @@
 
 ```yaml
 dependencies:
-  fledge_render_2d: ^0.8.1
+  fledge_render_2d: ^0.8.2
 ```
 
 ## Quick Start

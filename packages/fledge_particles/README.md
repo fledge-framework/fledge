@@ -8,7 +8,7 @@ CPU-driven particle system for [Fledge](https://fledge-framework.dev) games — 
 
 ```yaml
 dependencies:
-  fledge_particles: ^0.8.1
+  fledge_particles: ^0.8.2
 ```
 
 ## Quick Start
