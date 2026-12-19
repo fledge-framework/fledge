@@ -43,7 +43,10 @@ resource with a typewriter, request events (`DialogueAdvanceRequested`,
 built-in `<<declare>>` command. A plain pausing handler
 (`CommandHandler.registerPausing`) holds the dialogue the same way, released
 by a `DialogueHoldReleased` carrying the command's name. `DialogueBoxWidget`
-draws the current line and choices.
+draws the current line and choices; its `DialogueBoxTheme` sets the look,
+a `scale` for interface-size settings, and whether the options sit in the
+line's box or in a box of their own above it (`choicePlacement`), so the
+line's box keeps one size.
 
 Line groups (`=> line` alternatives, the least seen said first), `<<once>>`
 blocks and the functions `visited()`, `visited_count()` and `dice()` keep
