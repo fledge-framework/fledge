@@ -22,6 +22,17 @@ typedef DialogueHintBuilder = Widget Function(
   TextStyle style,
 );
 
+/// Where [DialogueBoxWidget] draws a pending choice's options.
+enum DialogueChoicePlacement {
+  /// In the line's box, under the line: the box grows while they're up.
+  inside,
+
+  /// In a box of their own, framed like the line's
+  /// ([DialogueBoxTheme.frame]), directly above it, so the line's box keeps
+  /// one size whether or not a choice is pending.
+  above,
+}
+
 /// Look of [DialogueBoxWidget] / [DialogueChoiceList].
 class DialogueBoxTheme {
   /// Padding inside the frame. Ignored by a custom [frameBuilder] (which
@@ -70,6 +81,25 @@ class DialogueBoxTheme {
   /// Space above [DialogueBoxWidget.footer].
   final double footerSpacing;
 
+  /// Where a pending choice's options are drawn.
+  final DialogueChoicePlacement choicePlacement;
+
+  /// Space between the options' own box and the line's, with
+  /// [DialogueChoicePlacement.above].
+  final double choiceBoxSpacing;
+
+  /// Multiplies every length the box draws itself: the text styles' font
+  /// sizes (and letter spacing), [contentPadding], [textMinHeight],
+  /// [footerSpacing], [choiceBoxSpacing], the default frame's border and the
+  /// box's own gaps, icons and option padding. For an interface-size
+  /// setting: pick a scale that keeps the lengths in use on whole physical
+  /// pixels if the game is pixel art. Widgets the game supplies (a custom
+  /// [frameBuilder], portraits, the header's trailing widget, the footer)
+  /// are its own to size, and so is [contentMinHeight] (it matches the
+  /// portrait); [continueHintBuilder] and the footer's default style get the
+  /// scaled style.
+  final double scale;
+
   const DialogueBoxTheme({
     this.contentPadding = const EdgeInsets.all(12),
     this.backgroundColor = const Color(0xE6202028),
@@ -101,7 +131,25 @@ class DialogueBoxTheme {
     this.continueHintBuilder,
     this.footerStyle,
     this.footerSpacing = 8,
+    this.choicePlacement = DialogueChoicePlacement.inside,
+    this.choiceBoxSpacing = 8,
+    this.scale = 1,
   });
+
+  /// [length] at [scale].
+  double scaled(double length) => length * scale;
+
+  /// [style] at [scale]: its font size (14, Flutter's default, if unset)
+  /// and letter spacing multiplied.
+  TextStyle scaledStyle(TextStyle style) {
+    if (scale == 1) return style;
+    return style.copyWith(
+      fontSize: (style.fontSize ?? 14) * scale,
+      letterSpacing: style.letterSpacing == null
+          ? null
+          : style.letterSpacing! * scale,
+    );
+  }
 
   Widget frame(BuildContext context, Widget child) {
     final custom = frameBuilder;
@@ -109,22 +157,26 @@ class DialogueBoxTheme {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: backgroundColor,
-        border: Border.all(color: borderColor, width: 2),
+        border: Border.all(color: borderColor, width: scaled(2)),
       ),
-      child: Padding(padding: contentPadding, child: child),
+      child: Padding(padding: contentPadding * scale, child: child),
     );
   }
 }
 
 /// The base dialogue box: the current line (typed so far) with its speaker
-/// and optional portrait, the pending choice's options with the highlight,
-/// a continue hint, and an optional [footer] the game supplies.
+/// and optional portrait, the pending choice's options with the highlight
+/// (in the box, or in a box of their own above it:
+/// [DialogueBoxTheme.choicePlacement]), a continue hint, and an optional
+/// [footer] the game supplies.
 ///
 /// The box keeps one size while a line types: the whole line is laid out
-/// from its first letter (the untyped rest drawn transparent), and the box
+/// from its first letter (the untyped rest drawn transparent), the continue
+/// hint's row is kept (drawn only once the line is typed), and the box
 /// fills the width it's given, portrait or not, as long as that width is
 /// bounded. [DialogueBoxTheme.contentMinHeight] evens out the height of
-/// lines with and without a portrait.
+/// lines with and without a portrait. Options above the box need a bounded
+/// width (they fill it, as the box does).
 ///
 /// Presentation only: it reads [state] and reports taps through
 /// [onAdvance] (tap on the box, not while a choice is pending),
@@ -177,6 +229,9 @@ class DialogueBoxWidget extends StatelessWidget {
   /// Key of the speaker label.
   static const Key speakerKey = ValueKey('dialogue-speaker');
 
+  /// Key of the options' own box ([DialogueChoicePlacement.above]).
+  static const Key choiceBoxKey = ValueKey('dialogue-choice-box');
+
   /// Key of the [footer]'s slot.
   static const Key footerKey = ValueKey('dialogue-footer');
 
@@ -200,6 +255,19 @@ class DialogueBoxWidget extends StatelessWidget {
         : (speakerLabel?.call(character) ?? character);
     final portrait = line == null ? null : portraitBuilder?.call(context, line);
     final waiting = state.isWaitingForChoice;
+    final options = waiting && state.choices.isNotEmpty
+        ? DialogueChoiceList(
+            options: [for (final choice in state.choices) choice.text],
+            cursorIndex: state.cursorIndex,
+            theme: theme,
+            onSelected: onChoiceSelected,
+            onHovered: onChoiceHovered,
+          )
+        : null;
+    final above = theme.choicePlacement == DialogueChoicePlacement.above;
+    final textStyle = theme.scaledStyle(theme.textStyle);
+    final hintStyle = theme.scaledStyle(theme.continueHintStyle);
+    final hint = theme.continueHint;
 
     final content = Column(
       mainAxisSize: MainAxisSize.min,
@@ -209,15 +277,21 @@ class DialogueBoxWidget extends StatelessWidget {
           Row(
             children: [
               if (speaker != null)
-                Text(speaker, key: speakerKey, style: theme.speakerStyle),
+                Text(
+                  speaker,
+                  key: speakerKey,
+                  style: theme.scaledStyle(theme.speakerStyle),
+                ),
               const Spacer(),
               ?headerTrailing,
             ],
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: theme.scaled(8)),
         ],
         ConstrainedBox(
-          constraints: BoxConstraints(minHeight: theme.textMinHeight),
+          constraints: BoxConstraints(
+            minHeight: theme.scaled(theme.textMinHeight),
+          ),
           // The whole line, laid out from the start so its size and line
           // breaks never change as it types: the typed part shown, the rest
           // transparent.
@@ -229,66 +303,70 @@ class DialogueBoxWidget extends StatelessWidget {
                     state.visibleCharacterCount < line.text.length)
                   TextSpan(
                     text: line.text.substring(state.visibleCharacterCount),
-                    style: _untyped(theme.textStyle),
+                    style: _untyped(textStyle),
                   ),
               ],
             ),
             key: textKey,
-            style: theme.textStyle,
+            style: textStyle,
           ),
         ),
-        if (waiting && state.choices.isNotEmpty)
+        if (options != null && !above)
           Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: DialogueChoiceList(
-              options: [for (final choice in state.choices) choice.text],
-              cursorIndex: state.cursorIndex,
-              theme: theme,
-              onSelected: onChoiceSelected,
-              onHovered: onChoiceHovered,
-            ),
+            padding: EdgeInsets.only(top: theme.scaled(12)),
+            child: options,
           ),
-        if (!waiting && state.isLineComplete && theme.continueHint != null)
+        // The hint's row is kept while the line types (and, with the
+        // options in their own box, while they're up), so the box doesn't
+        // grow when it shows.
+        if (hint != null && (!waiting || above))
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                theme.continueHintBuilder?.call(
-                      context,
-                      theme.continueHint!,
-                      theme.continueHintStyle,
-                    ) ??
-                    Text(theme.continueHint!, style: theme.continueHintStyle),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.arrow_forward,
-                  color: theme.continueHintStyle.color,
-                  size: 12,
-                ),
-              ],
+            padding: EdgeInsets.only(top: theme.scaled(8)),
+            child: Visibility(
+              visible: !waiting && state.isLineComplete,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  theme.continueHintBuilder?.call(context, hint, hintStyle) ??
+                      Text(hint, style: hintStyle),
+                  SizedBox(width: theme.scaled(4)),
+                  Icon(
+                    Icons.arrow_forward,
+                    color: hintStyle.color,
+                    size: theme.scaled(12),
+                  ),
+                ],
+              ),
             ),
           ),
         if (footer case final footer?)
           Padding(
             key: footerKey,
-            padding: EdgeInsets.only(top: theme.footerSpacing),
+            padding: EdgeInsets.only(top: theme.scaled(theme.footerSpacing)),
             child: DefaultTextStyle.merge(
-              style: theme.footerStyle ?? theme.continueHintStyle,
+              style: theme.scaledStyle(
+                theme.footerStyle ?? theme.continueHintStyle,
+              ),
               child: footer,
             ),
           ),
       ],
     );
 
-    return GestureDetector(
+    final box = GestureDetector(
       key: boxKey,
       behavior: HitTestBehavior.opaque,
       onTap: waiting ? null : onAdvance,
       child: theme.frame(
         context,
         ConstrainedBox(
-          constraints: BoxConstraints(minHeight: theme.contentMinHeight),
+          constraints: BoxConstraints(
+            // Not scaled: it matches the portrait, which the game sizes.
+            minHeight: theme.contentMinHeight,
+          ),
           child: portrait == null
               // Full width where the width is bounded (Align shrinks to the
               // content only where it isn't), as tall as the content.
@@ -301,12 +379,23 @@ class DialogueBoxWidget extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     portrait,
-                    const SizedBox(width: 12),
+                    SizedBox(width: theme.scaled(12)),
                     Expanded(child: content),
                   ],
                 ),
         ),
       ),
+    );
+    if (options == null || !above) return box;
+    // The options in their own box above the line's, which keeps its size.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KeyedSubtree(key: choiceBoxKey, child: theme.frame(context, options)),
+        SizedBox(height: theme.scaled(theme.choiceBoxSpacing)),
+        box,
+      ],
     );
   }
 
@@ -351,6 +440,7 @@ class DialogueChoiceList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < options.length; i++)
@@ -364,11 +454,15 @@ class DialogueChoiceList extends StatelessWidget {
               onTap: onSelected == null ? null : () => onSelected!(i),
               child: Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  vertical: 8,
-                  horizontal: 12,
+                padding: EdgeInsets.symmetric(
+                  vertical: theme.scaled(8),
+                  horizontal: theme.scaled(12),
                 ),
-                margin: const EdgeInsets.only(bottom: 4),
+                // Space between options, none under the last (its box's
+                // own padding is there).
+                margin: EdgeInsets.only(
+                  bottom: i == options.length - 1 ? 0 : theme.scaled(4),
+                ),
                 decoration: BoxDecoration(
                   color: i == cursorIndex
                       ? theme.selectedChoiceFill
@@ -377,26 +471,28 @@ class DialogueChoiceList extends StatelessWidget {
                     color: i == cursorIndex
                         ? theme.selectedChoiceBorderColor
                         : theme.choiceBorderColor,
-                    width: 2,
+                    width: theme.scaled(2),
                   ),
                 ),
                 child: Row(
                   children: [
                     if (i == cursorIndex)
                       Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                        padding: EdgeInsets.only(right: theme.scaled(8)),
                         child: Icon(
                           Icons.arrow_right,
                           color: theme.choiceCursorColor,
-                          size: 16,
+                          size: theme.scaled(16),
                         ),
                       ),
                     Expanded(
                       child: Text(
                         options[i],
-                        style: i == cursorIndex
-                            ? theme.selectedChoiceStyle
-                            : theme.choiceStyle,
+                        style: theme.scaledStyle(
+                          i == cursorIndex
+                              ? theme.selectedChoiceStyle
+                              : theme.choiceStyle,
+                        ),
                       ),
                     ),
                   ],

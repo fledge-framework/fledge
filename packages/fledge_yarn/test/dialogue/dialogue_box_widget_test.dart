@@ -176,7 +176,11 @@ Guide: A line long enough to wrap over several lines of the box, so that a box w
       findsOneWidget,
       reason: 'the whole line is laid out, the rest transparent',
     );
-    expect(find.text('Continue'), findsNothing, reason: 'still typing');
+    expect(
+      find.text('Continue').hitTestable(),
+      findsNothing,
+      reason: 'still typing: its row kept, not drawn',
+    );
 
     await h.tick(1);
     await pumpBox(tester);
@@ -215,7 +219,11 @@ Guide: A line long enough to wrap over several lines of the box, so that a box w
     await h.tick(0.1);
     await pumpBox(tester, footer: footer);
     expect(shownText(tester), 'Hell');
-    expect(find.text('Continue'), findsNothing, reason: 'still typing');
+    expect(
+      find.text('Continue').hitTestable(),
+      findsNothing,
+      reason: 'still typing: its row kept, not drawn',
+    );
     expect(find.text('ready (0 of 2)'), findsOneWidget);
     expect(
       find.descendant(
@@ -390,5 +398,114 @@ Guide: A line long enough to wrap over several lines of the box, so that a box w
     await tester.tap(find.byKey(DialogueBoxWidget.boxKey));
     await h.tick();
     expect(h.state.currentLine!.text, 'Pick one.');
+  });
+
+  testWidgets('the box keeps its size when the continue hint shows', (
+    tester,
+  ) async {
+    Size boxSize() => tester.getSize(find.byKey(DialogueBoxWidget.boxKey));
+    await h.start('intro');
+    await h.tick(0.1);
+    await pumpBox(tester);
+    final typing = boxSize();
+    await h.tick(1);
+    await pumpBox(tester);
+    expect(find.text('Continue').hitTestable(), findsOneWidget);
+    expect(boxSize(), typing);
+  });
+
+  testWidgets('choicePlacement.above: the options in their own box directly '
+      'above the line\'s, which keeps one size', (tester) async {
+    const theme = DialogueBoxTheme(
+      choicePlacement: DialogueChoicePlacement.above,
+    );
+    Size boxSize() => tester.getSize(find.byKey(DialogueBoxWidget.boxKey));
+    await h.start('intro');
+    await h.advanceLine();
+    await h.tick(0.05);
+    expect(h.state.isLineComplete, isFalse, reason: 'still typing');
+    await pumpBox(tester, theme: theme);
+    expect(find.byKey(DialogueBoxWidget.choiceBoxKey), findsNothing);
+    final typing = boxSize();
+    await h.tick(1);
+    await pumpBox(tester, theme: theme);
+    expect(boxSize(), typing, reason: 'typed');
+
+    await h.advanceLine();
+    expect(h.state.isWaitingForChoice, isTrue);
+    await pumpBox(tester, theme: theme);
+    expect(boxSize(), typing, reason: 'with the options up');
+    final options = find.byKey(DialogueBoxWidget.choiceBoxKey);
+    expect(options, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(DialogueBoxWidget.boxKey),
+        matching: find.byKey(DialogueChoiceList.optionKey(0)),
+      ),
+      findsNothing,
+      reason: 'not in the line\'s box',
+    );
+    expect(
+      find.descendant(
+        of: options,
+        matching: find.byKey(DialogueChoiceList.optionKey(2)),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getBottomLeft(options).dy,
+      lessThan(tester.getTopLeft(find.byKey(DialogueBoxWidget.boxKey)).dy),
+      reason: 'above the line\'s box',
+    );
+    expect(
+      tester.getSize(options).width,
+      boxSize().width,
+      reason: 'as wide as the line\'s box',
+    );
+    expect(find.text('Pick one.'), findsOneWidget, reason: 'the line stays');
+    expect(find.text('Continue').hitTestable(), findsNothing);
+    // The options are still picked and hovered through the callbacks.
+    await tester.tap(find.byKey(DialogueChoiceList.optionKey(1)));
+    expect(selected, [1]);
+    await tester.tap(find.byKey(DialogueBoxWidget.boxKey));
+    expect(advances, 0);
+  });
+
+  testWidgets('scale multiplies the text, the frame and the box\'s own '
+      'lengths', (tester) async {
+    double fontOf(String text) => tester
+        .widget<RichText>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        )
+        .text
+        .style!
+        .fontSize!;
+    await h.start('intro');
+    await h.tick(1);
+    await pumpBox(tester, theme: const DialogueBoxTheme(textMinHeight: 0));
+    final plain = tester.getSize(find.byKey(DialogueBoxWidget.boxKey));
+    expect(fontOf('Hello there!'), 13);
+    expect(fontOf('Guide'), 14);
+
+    await pumpBox(
+      tester,
+      theme: const DialogueBoxTheme(textMinHeight: 0, scale: 2),
+    );
+    expect(fontOf('Hello there!'), 26);
+    expect(fontOf('Guide'), 28);
+    expect(fontOf('Continue'), 20);
+    final scaled = tester.getSize(find.byKey(DialogueBoxWidget.boxKey));
+    expect(scaled.height, closeTo(plain.height * 2, 4));
+    expect(tester.widget<Icon>(find.byIcon(Icons.arrow_forward)).size, 24);
+
+    // Its options too.
+    await h.advanceLine();
+    await h.advanceLine();
+    await pumpBox(
+      tester,
+      theme: const DialogueBoxTheme(textMinHeight: 0, scale: 2),
+    );
+    expect(fontOf('Say nothing'), 24);
+    expect(tester.widget<Icon>(find.byIcon(Icons.arrow_right)).size, 32);
   });
 }

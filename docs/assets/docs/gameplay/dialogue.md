@@ -453,8 +453,10 @@ class DialogueOverlay extends StatelessWidget {
 The box keeps one size while a line types: the whole line is laid out from
 its first letter, the untyped rest drawn transparent, so neither its width
 nor its line breaks change, and the box fills the width it's given (where
-that width is bounded) whether or not the line has a portrait. The text of
-the line has the key `DialogueBoxWidget.textKey`.
+that width is bounded) whether or not the line has a portrait. The
+continue hint's row is kept while the line types and drawn once it's typed,
+so the box doesn't grow when the hint shows. The text of the line has the
+key `DialogueBoxWidget.textKey`.
 
 `DialogueBoxTheme` sets colours, text styles, padding and the minimum text
 height (`textMinHeight`). `contentMinHeight` is the minimum height of
@@ -467,6 +469,24 @@ yourself, for example with a controller button icon. `footerStyle` is the
 footer's default text style (null: the continue hint's) and `footerSpacing`
 the gap above it. `DialogueChoiceList`
 is the choice list on its own, for any dialogue-styled prompt.
+
+`choicePlacement` says where a pending choice's options go:
+`DialogueChoicePlacement.inside` (the default) puts them in the line's box,
+under the line, so the box grows while they're up;
+`DialogueChoicePlacement.above` puts them in a box of their own, framed
+like the line's (`frame`, custom `frameBuilder` included) and as wide,
+`choiceBoxSpacing` above it (key `DialogueBoxWidget.choiceBoxKey`), so the
+line's box keeps one size. Options above need a bounded width.
+
+`scale` multiplies every length the box draws itself: its text styles' font
+sizes, `contentPadding`, `textMinHeight`, the spacings, the default
+frame's border and the box's own gaps, icons and option padding. Use it for
+an interface-size setting; a pixel-art game picks scales that keep those
+lengths on whole physical pixels. What you supply (a `frameBuilder`,
+portraits, `headerTrailing`, the footer) you size yourself, and
+`contentMinHeight` with them, since it matches the portrait; `continueHintBuilder` and the footer's default style get the
+scaled style. `scaled(length)` and `scaledStyle(style)` apply it to your
+own lengths.
 
 For keyboard or controller input, send `DialogueCursorMoved` and
 `DialogueAdvanceRequested` from your input system (see
