@@ -29,9 +29,14 @@ const _fonts = <String, String>{
   'FiraCode': 'FiraCode-Regular.ttf',
 };
 
-// No `##` heading: in a test, MarkdownContent draws the paragraph after a
-// heading at heading size, which would misrepresent the body style.
+// Markdown as DocsPage renders it. The `##` heading needs an entry in
+// MarkdownContent.headingKeys (DocsPage builds one per h2/h3 anchor); without
+// it the heading is not drawn at all. With the key, the block right after the
+// heading is drawn in the heading's style: that is how MarkdownContent behaves
+// in the app too (see docs/design/README.md), not an effect of the test.
 const _sample = '''
+## Systems
+
 Systems run once per tick and read the `World` through queries.
 
 ```dart
@@ -69,11 +74,24 @@ Future<void> _loadFonts() async {
   await _loadFont('MaterialIcons', icons);
 }
 
+/// One GlobalKey for the sample's heading, keyed the way DocsPage keys it.
+Map<String, GlobalKey> _headingKeys() => {
+  generateAnchorId('Systems'): GlobalKey(),
+};
+
 class _Panel extends StatelessWidget {
-  const _Panel({required this.theme, required this.label});
+  const _Panel({
+    required this.theme,
+    required this.label,
+    required this.headingKeys,
+  });
 
   final ThemeData theme;
   final String label;
+
+  /// Anchor id to GlobalKey, as DocsPage passes to MarkdownContent. A
+  /// GlobalKey can be in the tree once, so each panel gets its own map.
+  final Map<String, GlobalKey> headingKeys;
 
   @override
   Widget build(BuildContext context) {
@@ -117,7 +135,7 @@ class _Panel extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const MarkdownContent(content: _sample),
+                  MarkdownContent(content: _sample, headingKeys: headingKeys),
                 ],
               ),
             ),
@@ -132,9 +150,15 @@ void main() {
   setUpAll(_loadFonts);
 
   testWidgets('docs theme sample', (tester) async {
-    tester.view.physicalSize = const Size(780, 1688);
+    tester.view.physicalSize = const Size(780, 1792);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
+
+    // flutter_test turns shadows off, which draws elevated buttons with a hard
+    // black ring. The real app has them on.
+    final shadowsWereDisabled = debugDisableShadows;
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = shadowsWereDisabled);
 
     const root = Key('root');
     await tester.pumpWidget(
@@ -144,10 +168,18 @@ void main() {
           key: root,
           children: [
             Expanded(
-              child: _Panel(theme: FledgeTheme.light, label: 'Light theme'),
+              child: _Panel(
+                theme: FledgeTheme.light,
+                label: 'Light theme',
+                headingKeys: _headingKeys(),
+              ),
             ),
             Expanded(
-              child: _Panel(theme: FledgeTheme.dark, label: 'Dark theme'),
+              child: _Panel(
+                theme: FledgeTheme.dark,
+                label: 'Dark theme',
+                headingKeys: _headingKeys(),
+              ),
             ),
           ],
         ),

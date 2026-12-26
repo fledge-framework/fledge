@@ -14,7 +14,7 @@ This map is for people and agents who need to find their way around quickly. It 
 | `docs/` | The docs and marketing site, a Flutter web app (`fledge_docs`). Markdown pages live in `docs/assets/docs/`. Also this map (`docs/map/`) and the design guide (`docs/design/`). See [docs-app.md](docs-app.md). |
 | `scripts/` | `release.dart` (cuts a lockstep release) and `publish-all.sh` (manual pub.dev publish). |
 | `.github/` | CI and publish workflows, an issue template folder and the PR template. |
-| `.claude/` | Tracked agent definitions (`.claude/agents/*.md`: an architect plus one per package) and one hook (`hooks/format_dart.dart`). |
+| `.claude/` | Tracked agent definitions (`.claude/agents/*.md`: an architect plus one per package), one hook (`hooks/format_dart.dart`) and the shared `settings.json`. |
 | `pubspec.yaml` | The workspace root: lists every member, the Melos scripts and the one `meta` override. |
 | `CLAUDE.md` | Working notes for coding agents: architecture, commands, conventions. |
 | `CONTRIBUTING.md` | Contributor guide, including package dependency order. |

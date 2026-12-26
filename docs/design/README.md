@@ -79,7 +79,7 @@ Multiples of 4 and 8. In `docs/lib`:
 | 12 | Cards, feature cards, search dialog, home "Quick Example" box |
 | 20 | Home header pill badge |
 
-Borders are 1px in the divider colour. The active nav item adds a 2px `primaryColor` left border on a 10% `primaryColor` fill. Blockquotes have a 4px `primaryColor` left border on a 5% fill. Elevation is 0 almost everywhere; only the search dialog has a shadow (black 30%, blur 20, offset 0,10).
+Borders are 1px in the divider colour. The active nav item adds a 2px `primaryColor` left border on a 10% `primaryColor` fill. Blockquotes have a 4px `primaryColor` left border on a 5% fill. Cards and app bars have elevation 0. The search dialog has an explicit shadow (black 30%, blur 20, offset 0,10). Elevated buttons keep Material 3's default soft shadow, most visible in the light theme.
 
 ## Components
 
@@ -123,12 +123,14 @@ Offline font setup (copy this for new picture tests):
 2. Load each file in `goldens/fonts/` with `FontLoader` under the **variant** family name `google_fonts` uses: `Inter_regular`, `Inter_500`, `Inter_600`, `Inter_700`, `FiraCode_regular`, plus plain `Inter` and `FiraCode` as fallbacks. Loading them only as `Inter` gives boxes, because styles ask for `Inter_700` and the like.
 3. Find the font folder from `(goldenFileComparator as LocalFileComparator).basedir`, so the test works from any directory.
 4. Load Material Icons from the Flutter SDK: `$FLUTTER_ROOT/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf` (the `flutter` command sets `FLUTTER_ROOT`).
-5. Set a phone surface and reset it in `addTearDown`. The sample uses `tester.view.physicalSize = Size(780, 1688)` with `devicePixelRatio = 2`, a 390×844 logical screen; the PNG is saved at logical size (390×844).
+5. Set `debugDisableShadows = false` and restore the old value in `addTearDown`. `flutter_test` turns shadows off, which draws an elevated button with a hard black ring instead of its soft shadow.
+6. Set a phone surface and reset it in `addTearDown`. The sample uses `tester.view.physicalSize = Size(780, 1792)` with `devicePixelRatio = 2`, a 390×896 logical screen; the PNG is 390×896.
+7. Give `MarkdownContent` the same `headingKeys` as `DocsPage`: one `GlobalKey` per `##`/`###` heading, keyed by `generateAnchorId(headingText)`. Without a key the heading is not drawn at all. A `GlobalKey` can be in the tree only once, so each panel needs its own map.
 
-Expect `google_fonts` to print "unable to load font … allowRuntimeFetching is false" once per font. That is harmless: the fonts were already registered by `FontLoader`. To prove text is real, remove the font loading and confirm the test fails with every letter drawn as a box.
+Expect `google_fonts` to print "Error: google_fonts was unable to load font … allowRuntimeFetching is false …" lines. They are harmless: the fonts were already registered by `FontLoader`, and the test passes. The count is not fixed. `google_fonts` forgets a font when its own load fails and tries again whenever a style for it is built, and the messages only appear once the test yields to real time (the golden comparison does). `theme_test.dart` printed 5, one per font file, on every run we checked (with and without `--update-goldens`). Another test that builds the theme on several pumps and waits between them printed 2 per Inter weight. To prove text is real, remove the font loading and confirm the test fails with every letter drawn as a box.
 
 Limits:
 - Pictures are drawn on Linux; macOS and Windows render text slightly differently, so regenerate on Linux.
 - The test lives outside `docs/test/`, so `flutter test` in `docs/` and CI don't run it.
 - Don't tap `CodeBlock`'s copy button in a picture test: it starts a 2-second timer.
-- `MarkdownContent` renders the first paragraph after a `##` heading at heading size in tests, so the sample avoids headings (see the note in the test).
+- Known quirk, not caused by the test: when `MarkdownContent` is given a key for a heading, the first block after that `##`/`###` heading (paragraph, paragraph with inline code, or list) is drawn in the heading's style (about 24 px, w600) instead of the body style; the next block is normal. It reproduces with the production widget and the `DocsPage` key setup, so the picture shows it: see the large "Systems run once per tick…" line under the heading. It comes from `HeadingBuilder` in `docs/lib/widgets/markdown_content.dart`, which was left unchanged. Body text is normally `bodyLarge` (16 px, 1.7); don't copy the large line as the intended body style.
