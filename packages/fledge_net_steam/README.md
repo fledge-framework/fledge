@@ -73,6 +73,33 @@ Ship the `steam_api` library with the game, where `Steam.init` looks first (`Ste
 - **Sessions** started by others are accepted by default (`acceptSession`); who may actually join is decided by the host's handshake (password, identity verifier). `SteamCoop(steam, steam, friends: steam)` narrows that to the host's friends and lobby members (invites and "Join Game"): see `SteamCoop.mayJoin`.
 - **Identities**: `SteamIdentityProvider` presents `steam:<SteamID64>` with no proof, and `SteamIdentityVerifier` accepts it only when the connect came from that Steam user, whom Steam has authenticated. To accept LAN `dev:` players on the same host, combine verifiers: `SchemeVerifier({'steam': const SteamIdentityVerifier(), 'dev': const TrustingVerifier()})`.
 
+## Steam Input
+
+`Steam.startInput()` starts Steam Input (`ISteamInput`), which reads controllers through Steam: the player's own remapping, the pad's real type, and which button an action is on. It returns a `SteamInput` (a `SteamControllers`, the interface to code against and fake in tests).
+
+```dart
+final input = steam.startInput(manifestPath: '/path/to/game_actions_<appid>.vdf');
+final colony = input.actionSet('colony');
+final jump = input.digital('jump');
+final move = input.analog('move');
+
+// Each frame, before reading (Steam Input doesn't update itself under the
+// manual callback dispatch `Steam` uses):
+input.runFrame();
+for (final pad in input.controllers) {
+  input.activate(pad, colony);
+  final pressed = input.digitalData(pad, jump).pressed;
+  final stick = input.analogData(pad, move); // +y is up
+}
+input.connections.listen((c) => print('${c.handle} ${c.connected}'));
+```
+
+- The game ships an In-Game Actions file (`game_actions_<appid>.vdf`) naming its action sets and actions. Handles are looked up by name alone, so **every action name must be unique across the whole file**, not only within its set.
+- `start` runs `Init` with explicit `RunFrame`, then `EnableDeviceCallbacks`: Steam posts no connect or disconnect callbacks until asked, and they arrive through `Steam`'s own callback pump.
+- An action that isn't active (another action set is on, or the overlay has the pad) reads as released.
+- `digitalOrigins` / `analogOrigins` say which physical inputs an action is on as the player bound it; `originFromXbox` gives the origin of an Xbox button to compare them with; `originName` names one and `glyphPath` finds Steam's picture of it; `openBindingPanel` opens Steam's remapping screen; `vibrate` rumbles a pad.
+- Steam Input is loaded on its own: a library without it fails `startInput` (an `ArgumentError`, or a `SteamInputException` if Steam refuses), never networking. `Steam.shutdown` stops it first.
+
 ## Development
 
 - `Steam.init(appId: 480)` writes a `steam_appid.txt` with the id to the current directory if none is there, which is how Steam learns the app of a game not launched through it. Keep it out of version control. Builds launched by Steam pass no `appId`.
