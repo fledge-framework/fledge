@@ -10,6 +10,7 @@ import 'package:test/test.dart';
 /// at an extracted Steamworks SDK (the folder holding `sdk/`); skipped
 /// otherwise (CI has no SDK).
 void main() {
+  inputBindingsSourceChecks();
   final sdk = Platform.environment['STEAMWORKS_SDK'];
   final library = sdk == null ? null : _libraryIn(sdk);
 
@@ -61,4 +62,41 @@ String? _libraryIn(String sdk) {
     _ => '$bin/linux64/libsteam_api.so',
   };
   return File(path).existsSync() ? path : null;
+}
+
+/// The FFI bindings' own consistency, without a Steam library: what the
+/// real-SDK test above can't catch here.
+void inputBindingsSourceChecks() {
+  group('FfiSteamInputApi source', () {
+    final source = File('lib/src/input_bindings.dart').readAsStringSync();
+
+    test('every symbol it looks up is in `symbols`', () {
+      final used = RegExp(
+        r"'(SteamAPI_[A-Za-z_0-9]+)'",
+      ).allMatches(source).map((m) => m.group(1)!).toSet();
+      expect(FfiSteamInputApi.symbols.toSet(), used);
+    });
+
+    test('the constructor resolves every function it binds', () {
+      final lazy = RegExp(r'late final _\w+ = _library').allMatches(source);
+      final start = source.indexOf('<Object>[');
+      final eager = source
+          .substring(start, source.indexOf('];', start))
+          .split(',')
+          .where((e) => e.trim().replaceAll('<Object>[', '').trim().isNotEmpty);
+      expect(eager.length, lazy.length);
+    });
+
+    test('RunFrame gets its reserved value as true', () {
+      expect(source, contains('_runFrame(_iface, true)'));
+      expect(source, isNot(contains('_runFrame(_iface, false)')));
+    });
+
+    test('a library without Steam Input fails construction', () {
+      expect(
+        () => FfiSteamInputApi(DynamicLibrary.process()),
+        throwsArgumentError,
+      );
+    });
+  });
 }

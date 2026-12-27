@@ -117,6 +117,31 @@ class FfiSteamInputApi implements SteamInputApi {
   FfiSteamInputApi(DynamicLibrary library)
     : _library = library,
       _iface = _interface(library) {
+    // Resolve every function now: a library missing one fails here (an
+    // ArgumentError, so `Steam.startInput` fails) rather than at some later
+    // call in the middle of a frame.
+    <Object>[
+      _init,
+      _shutdown,
+      _manifest,
+      _enableDevice,
+      _runFrame,
+      _connected,
+      _type,
+      _setHandle,
+      _activate,
+      _digitalHandle,
+      _analogHandle,
+      _digitalData,
+      _analogData,
+      _digitalOrigins,
+      _analogOrigins,
+      _fromXbox,
+      _originString,
+      _glyph,
+      _vibrate,
+      _panel,
+    ];
     final scratch = calloc<Uint64>(steamInputMaxCount);
     _handles = scratch;
     _origins = calloc<Int32>(steamInputMaxOrigins);
@@ -282,7 +307,9 @@ class FfiSteamInputApi implements SteamInputApi {
   void enableDeviceCallbacks() => _enableDevice(_iface);
 
   @override
-  void runFrame() => _runFrame(_iface, false);
+  // `RunFrame(bool bReservedValue)`: the parameter is reserved and Steam's
+  // own default is true; passing false could skip Steam's frame update.
+  void runFrame() => _runFrame(_iface, true);
 
   @override
   List<int> connectedControllers() {
