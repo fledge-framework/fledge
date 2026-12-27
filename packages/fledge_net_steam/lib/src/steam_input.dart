@@ -172,14 +172,22 @@ class SteamInput implements SteamControllers {
   /// until asked), then, if given, the action manifest's absolute path (for
   /// a game that ships its own `game_actions_<appid>.vdf`).
   ///
-  /// Throws [SteamInputException] if Steam Input won't start.
+  /// Throws [SteamInputException] if Steam Input won't start or refuses the
+  /// manifest (it is shut down again, and nothing is left running).
   void start({String? manifestPath}) {
     if (_started || _stopped) return;
     if (!_api.init(true)) {
       throw const SteamInputException('Steam Input did not start');
     }
     _api.enableDeviceCallbacks();
-    if (manifestPath != null) _api.setManifestPath(manifestPath);
+    if (manifestPath != null && !_api.setManifestPath(manifestPath)) {
+      // Running without the game's actions would be a source with nothing
+      // to read; give Steam Input back and let the caller fall back.
+      _api.shutdown();
+      throw SteamInputException(
+        'Steam Input refused the action manifest at $manifestPath',
+      );
+    }
     _started = true;
   }
 

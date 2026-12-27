@@ -271,9 +271,10 @@ class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
   ///
   /// Loads the Steam Input part of the library on its own, so a library
   /// without it only fails here, never for networking. Throws
-  /// [SteamInputException] if it can't start (the interface is missing, or
-  /// Steam refuses), and an [ArgumentError] if the library lacks the
-  /// functions. [manifestPath] is the absolute path of the game's
+  /// [SteamInputException] if it can't start (Steam refuses, or refuses the
+  /// manifest path; nothing is left running), and an [ArgumentError] if the
+  /// library lacks the interface or any of its functions (every one is
+  /// resolved before anything starts). [manifestPath] is the absolute path of the game's
   /// `game_actions_<appid>.vdf`, for games that ship it themselves.
   ///
   /// Call [SteamInput.runFrame] once a frame; device callbacks come through

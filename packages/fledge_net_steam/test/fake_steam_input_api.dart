@@ -20,6 +20,9 @@ class FakeSteamInputApi implements SteamInputApi {
   final Map<int, String> glyphs = {};
   int lookups = 0;
 
+  /// What `setManifestPath` answers.
+  bool manifestResult = true;
+
   @override
   bool init(bool explicitRunFrame) {
     calls.add('init($explicitRunFrame)');
@@ -35,7 +38,7 @@ class FakeSteamInputApi implements SteamInputApi {
   @override
   bool setManifestPath(String path) {
     calls.add('manifest($path)');
-    return true;
+    return manifestResult;
   }
 
   @override

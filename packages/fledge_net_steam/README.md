@@ -98,7 +98,7 @@ input.connections.listen((c) => print('${c.handle} ${c.connected}'));
 - `start` runs `Init` with explicit `RunFrame`, then `EnableDeviceCallbacks`: Steam posts no connect or disconnect callbacks until asked, and they arrive through `Steam`'s own callback pump.
 - An action that isn't active (another action set is on, or the overlay has the pad) reads as released.
 - `digitalOrigins` / `analogOrigins` say which physical inputs an action is on as the player bound it; `originFromXbox` gives the origin of an Xbox button to compare them with; `originName` names one and `glyphPath` finds Steam's picture of it; `openBindingPanel` opens Steam's remapping screen; `vibrate` rumbles a pad.
-- Steam Input is loaded on its own: a library without it fails `startInput` (an `ArgumentError`, or a `SteamInputException` if Steam refuses), never networking. `Steam.shutdown` stops it first.
+- Steam Input is loaded on its own: a library without it fails `startInput` (an `ArgumentError` naming the missing function, found when it starts, not later; or a `SteamInputException` if Steam refuses to start or refuses the manifest path, in which case nothing is left running), never networking. `Steam.shutdown` stops it first.
 
 ## Development
 

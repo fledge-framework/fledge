@@ -32,6 +32,24 @@ void main() {
       ]);
     });
 
+    test('a refused manifest path throws and gives Steam Input back', () {
+      api.manifestResult = false;
+      expect(
+        () => input.start(manifestPath: '/game/game_actions_1.vdf'),
+        throwsA(isA<SteamInputException>()),
+      );
+      expect(input.isRunning, isFalse);
+      expect(api.calls, [
+        'init(true)',
+        'enableDeviceCallbacks',
+        'manifest(/game/game_actions_1.vdf)',
+        'shutdown',
+      ]);
+      final count = api.calls.length;
+      input.runFrame();
+      expect(api.calls, hasLength(count));
+    });
+
     test('starting twice does nothing more', () {
       input
         ..start()
