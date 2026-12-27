@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:gamepads/gamepads.dart';
 
+import '../device/gamepad_family.dart';
+
 /// A connected gamepad as its source reports it.
 class GamepadInfo {
   const GamepadInfo({
@@ -9,6 +11,7 @@ class GamepadInfo {
     required this.name,
     this.vendorId,
     this.productId,
+    this.family,
   });
 
   /// The source's opaque id for the pad; the `gamepadId` of its events.
@@ -21,6 +24,11 @@ class GamepadInfo {
   /// on macOS or iOS).
   final int? vendorId;
   final int? productId;
+
+  /// The pad's family where the source knows it for sure (Steam Input knows
+  /// the real controller type behind its virtual pad). Null leaves it to
+  /// [detectGamepadFamily], which guesses from [name] and [vendorId].
+  final GamepadFamily? family;
 
   @override
   String toString() => 'GamepadInfo($id, $name)';
@@ -52,6 +60,20 @@ abstract class GamepadSource {
 
   /// Releases whatever the source holds.
   void dispose() {}
+}
+
+/// A [GamepadSource] some of whose pads already speak the standard keys
+/// (`a`, `left_stick_x`, …, with stick Y positive down), whatever the
+/// platform. `InputWidget` records those pads' events as they are, skipping
+/// the per-platform normalizer, so one event means the same thing on every
+/// operating system.
+///
+/// A separate interface so a source that doesn't need it (the plugin, a
+/// test fake) stays as it is.
+abstract interface class StandardKeysGamepadSource {
+  /// Whether pad [gamepadId]'s events are already in standard keys. False
+  /// for an unknown id: its events are normalized as usual.
+  bool usesStandardKeys(String gamepadId);
 }
 
 /// The `gamepads` plugin as a [GamepadSource].

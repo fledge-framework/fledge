@@ -305,6 +305,38 @@ Future<void> main(List<String> args) async {
 4. `lobbyFromArgs` covers the case where Steam started the program to join a lobby.
 5. A plain loop stands in for a game loop: `app.tick()` runs the network systems every frame, and the `await` lets Steam's timers (callbacks every 10 ms, the transport's poll every 2 ms) run in between.
 
+## Steam Input
+
+`Steam.startInput()` starts Steam Input (`ISteamInput`), which reads controllers through Steam: the player's own remapping, the pad's real type, and which button an action is on. It returns a `SteamInput` (a `SteamControllers`, the interface to code against and fake in tests).
+
+```dart
+import 'package:fledge_net_steam/fledge_net_steam.dart';
+
+void startControllers(Steam steam) {
+  final input = steam.startInput(manifestPath: '/path/to/game_actions_<appid>.vdf');
+  final colony = input.actionSet('colony');
+  final jump = input.digital('jump');
+  final move = input.analog('move');
+
+  // Each frame, before reading (Steam Input doesn't update itself under the
+  // manual callback dispatch `Steam` uses):
+  input.runFrame();
+  for (final pad in input.controllers) {
+    input.activate(pad, colony);
+    final pressed = input.digitalData(pad, jump).pressed;
+    final stick = input.analogData(pad, move); // +y is up
+  }
+  input.connections.listen((c) => print('${c.handle} ${c.connected}'));
+}
+```
+
+- The game ships an In-Game Actions file (`game_actions_<appid>.vdf`) naming its action sets and actions. Handles are looked up by name alone, so **every action name must be unique across the whole file**, not only within its set.
+- `start` runs `Init` with explicit `RunFrame`, then `EnableDeviceCallbacks`: Steam posts no connect or disconnect callbacks until asked, and they arrive through `Steam`'s own callback pump.
+- An action that isn't active (another action set is on, or the overlay has the pad) reads as released.
+- `digitalOrigins` / `analogOrigins` say which physical inputs an action is on as the player bound it; `originFromXbox` gives the origin of an Xbox button to compare them with; `originName` names one and `glyphPath` finds Steam's picture of it; `openBindingPanel` opens Steam's remapping screen; `vibrate` rumbles a pad.
+- Steam Input is loaded on its own: a library without it fails `startInput` (an `ArgumentError` naming the missing function, found when it starts, not later; or a `SteamInputException` if Steam refuses to start or refuses the manifest path, in which case nothing is left running), never networking. `Steam.shutdown` stops it first.
+- `test/bindings_test.dart` also checks every Steam Input function exists in the real library when `STEAMWORKS_SDK` is set.
+
 ## Limitations
 
 - Desktop only; no web or mobile.

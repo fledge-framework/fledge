@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
+import 'input_bindings.dart';
+import 'steam_input.dart';
 
 /// A datagram received from another Steam user.
 class SteamDatagram {
@@ -242,6 +244,7 @@ class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
   final Pointer<Pointer<Uint8>> _inbox = calloc<Pointer<Uint8>>(_inboxSize);
   final List<int> _requests = [];
   bool _shutDown = false;
+  SteamInput? _input;
 
   /// Messages read per receive call.
   static const _inboxSize = 64;
@@ -261,6 +264,36 @@ class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
   /// This user's Steam display name.
   String get personaName => _api.friendsGetPersonaName(_friends).toDartString();
 
+  /// Steam Input, once [startInput] has started it.
+  SteamInput? get input => _input;
+
+  /// Starts Steam Input and returns it (the same one if already started).
+  ///
+  /// Loads the Steam Input part of the library on its own, so a library
+  /// without it only fails here, never for networking. Throws
+  /// [SteamInputException] if it can't start (Steam refuses, or refuses the
+  /// manifest path; nothing is left running), and an [ArgumentError] if the
+  /// library lacks the interface or any of its functions (every one is
+  /// resolved before anything starts). [manifestPath] is the absolute path of the game's
+  /// `game_actions_<appid>.vdf`, for games that ship it themselves.
+  ///
+  /// Call [SteamInput.runFrame] once a frame; device callbacks come through
+  /// [pump].
+  SteamInput startInput({String? manifestPath}) {
+    final running = _input;
+    if (running != null) return running;
+    if (_shutDown) throw const SteamInputException('Steam has shut down');
+    final input = startInputWith(FfiSteamInputApi(_api.library), manifestPath);
+    return input;
+  }
+
+  /// [startInput] over [api]: for tests, which use a fake.
+  SteamInput startInputWith(SteamInputApi api, [String? manifestPath]) {
+    final input = SteamInput(api)..start(manifestPath: manifestPath);
+    _input = input;
+    return input;
+  }
+
   /// Runs Steam's callbacks: session requests are collected for
   /// [takeSessionRequests]. Called by [takeSessionRequests]; call it once a
   /// frame too if nothing else does.
@@ -276,6 +309,10 @@ class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
           _requests.add(_api.identityGetSteamId64(param));
         case apiCallCompletedCallback:
           _completeCall(param);
+        case steamInputDeviceConnectedCallback ||
+            steamInputDeviceDisconnectedCallback ||
+            steamInputConfigurationLoadedCallback:
+          _input?.handleCallback(id, param.cast<Uint64>().value);
         case gameLobbyJoinRequestedCallback:
           _joinRequests.add(param.cast<Uint64>().value);
         case gameRichPresenceJoinRequestedCallback:
@@ -512,6 +549,8 @@ class Steam implements SteamNetworking, SteamMatchmaking, SteamFriends {
     if (_shutDown) return;
     _shutDown = true;
     _pumpTimer.cancel();
+    // Steam Input goes before the API it runs on.
+    _input?.stop();
     for (final pending in _calls.values) {
       pending.completer.completeError(
         const SteamLobbyException('Steam shut down'),

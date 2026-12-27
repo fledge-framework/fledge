@@ -120,6 +120,7 @@ export 'src/device/gamepad_rumble.dart';
 export 'src/raw/keyboard_state.dart';
 export 'src/raw/mouse_state.dart';
 export 'src/raw/gamepad_source.dart';
+export 'src/raw/preferred_gamepad_source.dart';
 export 'src/raw/gamepad_state.dart';
 export 'src/raw/gamepad_watcher.dart';
 export 'src/raw/raw_input.dart';

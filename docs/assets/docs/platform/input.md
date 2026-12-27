@@ -434,8 +434,26 @@ final label = device.isGamepad
 ```
 
 Nintendo labels follow position: the bottom face button (`a`) is labelled "B".
-Steam Input presents every pad as an Xbox pad, and macOS doesn't report vendor
-ids, so a game that shows prompts may want a player-facing override.
+Steam's emulation presents every pad as an Xbox pad, and macOS doesn't report
+vendor ids, so a game that shows prompts may want a player-facing override, or
+a source that knows the real family: `GamepadInfo.family` is stored on the pad
+and used before `detectGamepadFamily` guesses.
+
+### Sources that already speak standard keys, and two sources at once
+
+A source whose pads' events are already in standard keys (`a`, `left_stick_x`,
+..., stick Y positive down) also implements `StandardKeysGamepadSource`;
+`InputWidget` then records those events as they are, skipping the platform
+normalizer.
+
+`PreferredGamepadSource(primary, fallback)` makes one source of two for a pad
+that can reach the game both ways (Steam Input's API and the same pad through
+the operating system): only the primary's events, connections and pad list pass
+while it has a pad connected, else the fallback's, so no button arrives twice.
+A pad belongs to the side it was first seen from (`sideOf`; ids from the two
+sides must differ). When the live side changes, every pad of the dropped side is
+disconnected, so nothing it held stays held, and the other side's pads are
+connected. Rumble goes to the pad's own side.
 
 ### Rumble
 
