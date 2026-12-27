@@ -150,7 +150,6 @@ class FfiSteamInputApi implements SteamInputApi {
   /// Every flat-API function this binds, by name: what the real-SDK test
   /// checks exists in the library.
   static const symbols = <String>[
-    'SteamAPI_SteamInput_v006',
     'SteamAPI_ISteamInput_Init',
     'SteamAPI_ISteamInput_Shutdown',
     'SteamAPI_ISteamInput_SetInputActionManifestFilePath',
@@ -173,9 +172,29 @@ class FfiSteamInputApi implements SteamInputApi {
     'SteamAPI_ISteamInput_ShowBindingPanel',
   ];
 
+  /// The accessors that return the `ISteamInput` interface, newest first:
+  /// each SDK exports the one for its interface version (1.65: v007; the
+  /// earlier v006 is kept for older SDKs). One of them must exist.
+  static const interfaceAccessors = <String>[
+    'SteamAPI_SteamInput_v007',
+    'SteamAPI_SteamInput_v006',
+  ];
+
+  /// The first of [interfaceAccessors] that [provides] says exists, or
+  /// throws an [ArgumentError] naming them all.
+  static String chooseAccessor(bool Function(String symbol) provides) {
+    for (final name in interfaceAccessors) {
+      if (provides(name)) return name;
+    }
+    throw ArgumentError(
+      'The Steam library has none of ${interfaceAccessors.join(', ')}: '
+      'it lacks Steam Input',
+    );
+  }
+
   static Pointer<Void> _interface(DynamicLibrary library) => library
       .lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
-        'SteamAPI_SteamInput_v006',
+        chooseAccessor(library.providesSymbol),
       )();
 
   final DynamicLibrary _library;

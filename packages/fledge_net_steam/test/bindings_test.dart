@@ -33,6 +33,9 @@ void main() {
       for (final name in FfiSteamInputApi.symbols) {
         expect(lib.providesSymbol(name), isTrue, reason: name);
       }
+      // The accessor this SDK has (v007 in 1.65; v006 in older ones).
+      final accessor = FfiSteamInputApi.chooseAccessor(lib.providesSymbol);
+      expect(FfiSteamInputApi.interfaceAccessors, contains(accessor));
       // Device callbacks are off by default: the one that turns them on.
       expect(
         FfiSteamInputApi.symbols,
@@ -74,7 +77,48 @@ void inputBindingsSourceChecks() {
       final used = RegExp(
         r"'(SteamAPI_[A-Za-z_0-9]+)'",
       ).allMatches(source).map((m) => m.group(1)!).toSet();
-      expect(FfiSteamInputApi.symbols.toSet(), used);
+      expect({
+        ...FfiSteamInputApi.symbols,
+        ...FfiSteamInputApi.interfaceAccessors,
+      }, used);
+    });
+
+    test('the accessors are newest first, and v007 is one of them', () {
+      expect(FfiSteamInputApi.interfaceAccessors, [
+        'SteamAPI_SteamInput_v007',
+        'SteamAPI_SteamInput_v006',
+      ]);
+    });
+
+    test('an SDK with v007 uses it, even when v006 is there too', () {
+      expect(
+        FfiSteamInputApi.chooseAccessor((_) => true),
+        'SteamAPI_SteamInput_v007',
+      );
+      expect(
+        FfiSteamInputApi.chooseAccessor((n) => n == 'SteamAPI_SteamInput_v007'),
+        'SteamAPI_SteamInput_v007',
+      );
+    });
+
+    test('an older SDK with only v006 falls back to it', () {
+      expect(
+        FfiSteamInputApi.chooseAccessor((n) => n == 'SteamAPI_SteamInput_v006'),
+        'SteamAPI_SteamInput_v006',
+      );
+    });
+
+    test('a library with neither accessor is refused, naming both', () {
+      expect(
+        () => FfiSteamInputApi.chooseAccessor((_) => false),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('v007'), contains('v006')),
+          ),
+        ),
+      );
     });
 
     test('the constructor resolves every function it binds', () {
