@@ -310,20 +310,24 @@ Future<void> main(List<String> args) async {
 `Steam.startInput()` starts Steam Input (`ISteamInput`), which reads controllers through Steam: the player's own remapping, the pad's real type, and which button an action is on. It returns a `SteamInput` (a `SteamControllers`, the interface to code against and fake in tests).
 
 ```dart
-final input = steam.startInput(manifestPath: '/path/to/game_actions_<appid>.vdf');
-final colony = input.actionSet('colony');
-final jump = input.digital('jump');
-final move = input.analog('move');
+import 'package:fledge_net_steam/fledge_net_steam.dart';
 
-// Each frame, before reading (Steam Input doesn't update itself under the
-// manual callback dispatch `Steam` uses):
-input.runFrame();
-for (final pad in input.controllers) {
-  input.activate(pad, colony);
-  final pressed = input.digitalData(pad, jump).pressed;
-  final stick = input.analogData(pad, move); // +y is up
+void startControllers(Steam steam) {
+  final input = steam.startInput(manifestPath: '/path/to/game_actions_<appid>.vdf');
+  final colony = input.actionSet('colony');
+  final jump = input.digital('jump');
+  final move = input.analog('move');
+
+  // Each frame, before reading (Steam Input doesn't update itself under the
+  // manual callback dispatch `Steam` uses):
+  input.runFrame();
+  for (final pad in input.controllers) {
+    input.activate(pad, colony);
+    final pressed = input.digitalData(pad, jump).pressed;
+    final stick = input.analogData(pad, move); // +y is up
+  }
+  input.connections.listen((c) => print('${c.handle} ${c.connected}'));
 }
-input.connections.listen((c) => print('${c.handle} ${c.connected}'));
 ```
 
 - The game ships an In-Game Actions file (`game_actions_<appid>.vdf`) naming its action sets and actions. Handles are looked up by name alone, so **every action name must be unique across the whole file**, not only within its set.
