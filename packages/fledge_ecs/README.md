@@ -8,7 +8,7 @@ A Bevy-inspired Entity Component System (ECS) for Dart and Flutter game developm
 
 ```yaml
 dependencies:
-  fledge_ecs: ^0.8.2
+  fledge_ecs: ^0.9.0
 ```
 
 ## Quick Start

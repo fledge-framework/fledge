@@ -8,7 +8,7 @@ Save/load system for [Fledge](https://fledge-framework.dev) games. Resource seri
 
 ```yaml
 dependencies:
-  fledge_save: ^0.8.2
+  fledge_save: ^0.9.0
 ```
 
 ## Quick Start

@@ -7,7 +7,7 @@ change on disk during development.
 
 ```yaml
 dependencies:
-  fledge_assets: ^0.8.2
+  fledge_assets: ^0.9.0
 ```
 
 It's pure Dart (Dart 3.11+), with no Flutter dependency. You'll often use it
