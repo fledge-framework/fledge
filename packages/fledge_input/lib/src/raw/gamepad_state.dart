@@ -1,6 +1,7 @@
 import 'package:gamepads/gamepads.dart';
 
 import '../action/action.dart';
+import '../device/gamepad_family.dart';
 import 'raw_input.dart';
 
 /// The standard key of [button]: the snake_case of its name (`a`,
@@ -26,6 +27,10 @@ class SingleGamepadState {
   /// The USB vendor and product ids, where the platform reports them.
   int? vendorId;
   int? productId;
+
+  /// The family its source says it is, where it knows ([GamepadInfo.family]);
+  /// null leaves it to [detectGamepadFamily].
+  GamepadFamily? family;
 
   /// Button states keyed by button ID string.
   final Map<String, ButtonInputState> buttons = {};
@@ -129,6 +134,7 @@ class GamepadState {
     String? name,
     int? vendorId,
     int? productId,
+    GamepadFamily? family,
   }) {
     final gamepad = getOrCreate(id, name ?? id);
     if (!gamepad.connected) {
@@ -141,6 +147,10 @@ class GamepadState {
     }
     gamepad.vendorId = vendorId ?? gamepad.vendorId;
     gamepad.productId = productId ?? gamepad.productId;
+    if (family != null && family != gamepad.family) {
+      gamepad.family = family;
+      version++;
+    }
     return gamepad;
   }
 

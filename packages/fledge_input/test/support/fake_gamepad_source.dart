@@ -4,12 +4,18 @@ import 'package:fledge_input/fledge_input.dart';
 import 'package:gamepads/gamepads.dart';
 
 /// A [GamepadSource] a test drives by hand.
-class FakeGamepadSource implements GamepadSource {
+class FakeGamepadSource implements GamepadSource, StandardKeysGamepadSource {
   final events_ = StreamController<GamepadEvent>.broadcast();
   final connections_ = StreamController<GamepadConnectionEvent>.broadcast();
   List<GamepadInfo> pads = [];
   final List<(String, double, double)> rumbles = [];
   bool disposed = false;
+
+  /// The pad ids whose events are already in standard keys.
+  final Set<String> standardPads = {};
+
+  @override
+  bool usesStandardKeys(String gamepadId) => standardPads.contains(gamepadId);
 
   @override
   Stream<GamepadEvent> get events => events_.stream;

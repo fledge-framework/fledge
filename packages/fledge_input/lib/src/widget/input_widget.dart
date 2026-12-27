@@ -211,11 +211,14 @@ class _InputWidgetState extends State<InputWidget> {
     GamepadFamily? family;
     if (gamepadId != null) {
       final pad = _gamepad?.get(gamepadId);
-      family = detectGamepadFamily(
-        pad?.name ?? '',
-        vendorId: pad?.vendorId,
-        productId: pad?.productId,
-      );
+      // What the source said for sure, else a guess from name and vendor.
+      family =
+          pad?.family ??
+          detectGamepadFamily(
+            pad?.name ?? '',
+            vendorId: pad?.vendorId,
+            productId: pad?.productId,
+          );
     }
     device.note(kind, gamepadId: gamepadId, family: family);
   }
@@ -354,6 +357,7 @@ class _InputWidgetState extends State<InputWidget> {
         name: gamepad.name,
         vendorId: gamepad.vendorId,
         productId: gamepad.productId,
+        family: gamepad.family,
       );
     }
     // The pad in use may have just been named: its family with it.
@@ -366,7 +370,13 @@ class _InputWidgetState extends State<InputWidget> {
 
   void _handleGamepadEvent(GamepadEvent event) {
     if (widget.ignoreGamepadWhenInactive && !_appActive) return;
-    _gamepad?.applyEvent(event, _normalizer);
+    // A pad whose source already speaks the standard keys is recorded as it
+    // is: the platform normalizer would remap or flip it a second time.
+    final Object? source = _gamepadSource;
+    final standard =
+        source is StandardKeysGamepadSource &&
+        source.usesStandardKeys(event.gamepadId);
+    _gamepad?.applyEvent(event, standard ? null : _normalizer);
     // A press, or a stick or trigger pushed well over: the controller is in
     // use (resting drift doesn't count).
     if (event.value.abs() >= 0.5) {
